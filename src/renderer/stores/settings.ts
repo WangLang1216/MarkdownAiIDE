@@ -6,6 +6,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { AppInfo, AppSettings, DocThemeInfo, PartialSettings, ThemeMode } from '@shared/types'
+import { docThemePreset, resolveArticleTypography } from '@shared/docTheme'
 
 const DEFAULT_SETTINGS: AppSettings = {
   schemaVersion: 1,
@@ -26,7 +27,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   appBehavior: { closeAction: 'ask', restoreSession: true, autoUpdate: true },
   openFiles: [],
   recentFiles: [],
-  recentWorkspaces: []
+  recentWorkspaces: [],
+  workspaceRoots: [],
+  activeWorkspaceRoot: ''
 }
 
 /** 维护渲染端应用设置和 Provider 列表，并同步主进程更新。 */
@@ -79,7 +82,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function update(patch: PartialSettings): Promise<void> {
-    settings.value = await window.api.settings.update(patch)
+    settings.value = await window.api.settings.update(withoutThemeFontOverride(patch))
     apply()
     appInfo.value = appInfo.value ? { ...appInfo.value } : null
   }
@@ -90,24 +93,27 @@ export const useSettingsStore = defineStore('settings', () => {
     await refreshThemeCss()
   }
 
+  /**
+   * 主题可能指定了正文字体；此时手动更换字体视为退出该主题，
+   * 避免「字体选择器改了但正文没变」。
+   */
+  function withoutThemeFontOverride(patch: PartialSettings): PartialSettings {
+    const nextFont = patch.typography?.fontFamily
+    if (!nextFont || nextFont === settings.value.typography.fontFamily) return patch
+    if (!docThemePreset(settings.value.typography.docThemeId).fontFamily) return patch
+    return { ...patch, typography: { ...patch.typography, docThemeId: 'default' } }
+  }
+
   function apply(): void {
     const root = document.documentElement
+    const article = resolveArticleTypography(settings.value.typography)
     root.dataset.theme = resolvedTheme.value
     root.dataset.docFont = settings.value.typography.fontFamily
-    root.style.setProperty('--article-size', `${settings.value.typography.fontSize}px`)
-    root.style.setProperty('--article-line', String(settings.value.typography.lineHeight))
-    root.style.setProperty('--article-width', `${settings.value.typography.maxWidth}px`)
-    const fonts = {
-      sans: '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
-      serif: 'Georgia, "Times New Roman", "SimSun", serif',
-      mono: 'var(--mono-font)',
-      yahei: '"Microsoft YaHei", "PingFang SC", sans-serif',
-      simsun: '"SimSun", "Songti SC", serif',
-      kaiti: '"KaiTi", "Kaiti SC", serif',
-      simhei: '"SimHei", "Heiti SC", sans-serif',
-      fangsong: '"FangSong", "STFangsong", serif'
-    }
-    root.style.setProperty('--article-font', fonts[settings.value.typography.fontFamily])
+    root.dataset.docStyle = article.docStyle
+    root.style.setProperty('--article-size', `${article.fontSize}px`)
+    root.style.setProperty('--article-line', String(article.lineHeight))
+    root.style.setProperty('--article-width', `${article.width}px`)
+    root.style.setProperty('--article-font', article.font)
   }
 
   function initSystemTheme(): void {
@@ -153,17 +159,20 @@ export const useSettingsStore = defineStore('settings', () => {
   async function activateTheme(themeId: string): Promise<void> {
     themes.value = await window.api.themes.activate(themeId)
     settings.value = await window.api.settings.get()
+    apply()
     await refreshThemeCss()
   }
 
   async function removeTheme(themeId: string): Promise<void> {
     themes.value = await window.api.themes.remove(themeId)
     settings.value = await window.api.settings.get()
+    apply()
     await refreshThemeCss()
   }
 
   async function refreshThemes(): Promise<void> {
     themes.value = await window.api.themes.list()
+    apply()
     await refreshThemeCss()
   }
 

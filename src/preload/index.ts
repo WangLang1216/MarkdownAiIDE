@@ -80,19 +80,27 @@ const api: DesktopAPI = {
   },
   workspace: {
     current: () => invoke(IPC.workspace.current),
+    roots: () => invoke(IPC.workspace.roots),
     openDialog: () => invoke(IPC.workspace.openDialog),
+    addDialog: () => invoke(IPC.workspace.addDialog),
+    addRoot: (path) => invoke(IPC.workspace.addRoot, path),
+    removeRoot: (workspaceId) => invoke(IPC.workspace.removeRoot, workspaceId),
+    activateRoot: (workspaceId) => invoke(IPC.workspace.activateRoot, workspaceId),
     openPath: (path) => invoke(IPC.workspace.openPath, path),
     tree: () => invoke(IPC.workspace.tree),
-    readFile: (relativePath) => invoke(IPC.workspace.readFile, relativePath),
+    readFile: (relativePath, workspaceId) => invoke(IPC.workspace.readFile, relativePath, workspaceId),
     createFile: (input) => invoke(IPC.workspace.createFile, input),
-    imagePreview: (relativePath) => invoke(IPC.workspace.imagePreview, relativePath),
-    createFolder: (relativePath) => invoke(IPC.workspace.createFolder, relativePath),
-    rename: (from, to) => invoke(IPC.workspace.rename, from, to),
-    move: (from, toDir) => invoke(IPC.workspace.move, from, toDir),
-    remove: (relativePath) => invoke(IPC.workspace.remove, relativePath),
-    search: (query, limit) => invoke(IPC.workspace.search, query, limit),
-    reveal: (relativePath) => invoke(IPC.workspace.reveal, relativePath),
-    openFolder: (relativePath) => invoke(IPC.workspace.openFolder, relativePath),
+    imagePreview: (relativePath, workspaceId) =>
+      invoke(IPC.workspace.imagePreview, relativePath, workspaceId),
+    createFolder: (relativePath, workspaceId) =>
+      invoke(IPC.workspace.createFolder, relativePath, workspaceId),
+    rename: (from, to, workspaceId) => invoke(IPC.workspace.rename, from, to, workspaceId),
+    move: (from, toDir, workspaceId) => invoke(IPC.workspace.move, from, toDir, workspaceId),
+    remove: (relativePath, workspaceId) => invoke(IPC.workspace.remove, relativePath, workspaceId),
+    search: (query, limit, workspaceId) => invoke(IPC.workspace.search, query, limit, workspaceId),
+    reveal: (relativePath, workspaceId) => invoke(IPC.workspace.reveal, relativePath, workspaceId),
+    openFolder: (relativePath, workspaceId) =>
+      invoke(IPC.workspace.openFolder, relativePath, workspaceId),
     recent: () => invoke(IPC.workspace.recent)
   },
   settings: {

@@ -4,8 +4,11 @@
 
 import tokensCss from '../styles/tokens.css?raw'
 import markdownCss from '../styles/markdown.css?raw'
+import docThemesCss from '../styles/doc-themes.css?raw'
 import printCss from '../styles/print.css?raw'
 import katexCss from 'katex/dist/katex.min.css?raw'
+import type { AppSettings } from '@shared/types'
+import { resolveArticleTypography } from '@shared/docTheme'
 import { escapeHtml, renderForExport } from './markdown'
 
 /** 指定导出 HTML 的正文、资源范围、主题和样式选项。 */
@@ -20,6 +23,8 @@ export interface BuildHtmlOptions {
   loadRemoteImages: boolean
   /** 决定导出时是否加入选定文稿主题。 */
   includeTheme: boolean
+  /** 当前排版设置，用于把字体、行高和版心宽度带进导出文件。 */
+  typography: AppSettings['typography']
   /** 可注入导出文档的隔离主题样式。 */
   themeCss: string
   /** 限制主题 CSS 生效的文稿容器标识。 */
@@ -56,11 +61,16 @@ export async function buildExportHtml(options: BuildHtmlOptions): Promise<string
     }
   }
 
+  const article = resolveArticleTypography({
+    ...options.typography,
+    docThemeId: options.includeTheme ? options.typography.docThemeId : 'default'
+  })
   const scopeAttr = options.themeScope ? ` data-doc-theme="${escapeHtml(options.themeScope)}"` : ''
+  const articleVars = `:root { --article-font: ${article.font}; --article-size: ${article.fontSize}px; --article-line: ${article.lineHeight}; --article-width: ${article.width}px; }`
   const baseCss = options.styled
-    ? `:root { color-scheme: light; }\n${tokensCss}\n${markdownCss}\n${katexCss}\n${
-        options.includeTheme ? options.themeCss : ''
-      }\n${printCss}`
+    ? `:root { color-scheme: light; }\n${tokensCss}\n${articleVars}\n${markdownCss}\n${
+        options.includeTheme ? docThemesCss : ''
+      }\n${katexCss}\n${options.includeTheme ? options.themeCss : ''}\n${printCss}`
     : `body{margin:0;padding:32px;font:14px/1.8 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#282b2f}
        img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:6px}pre{overflow:auto;background:#f5f6f5;padding:12px}
        @media print{body{padding:0}}`
@@ -69,7 +79,7 @@ export async function buildExportHtml(options: BuildHtmlOptions): Promise<string
     "default-src 'none'; img-src data: file: https:; style-src 'unsafe-inline'; font-src data: file:"
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-doc-style="${article.docStyle}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

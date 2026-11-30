@@ -4,7 +4,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useUiStore } from '../stores/ui'
-import { useWorkspaceStore } from '../stores/workspace'
+import { useWorkspaceStore, type FlatNode } from '../stores/workspace'
 import { useDocumentsStore } from '../stores/documents'
 import {
   ELEMENT_SNIPPETS,
@@ -18,6 +18,7 @@ import { editorApi } from '../lib/editorApi'
 import { insertImageElement } from '../lib/actions'
 import { snippetGlyph, snippetIcon } from '../editor/elementBadges'
 import { formatRecentTime, type RecentItem } from '@shared/recent'
+import type { WorkspaceSearchHit } from '@shared/types'
 import Icon from '../components/Icon.vue'
 
 const ui = useUiStore()
@@ -64,7 +65,13 @@ const nowTick = ref(Date.now())
 let nowTimer = 0
 
 type PromptMode = 'file' | 'folder' | 'rename'
-const prompt = ref<{ mode: PromptMode; parent: string; target?: string; value: string } | null>(null)
+const prompt = ref<{
+  mode: PromptMode
+  workspaceId: string
+  parent: string
+  target?: string
+  value: string
+} | null>(null)
 
 const ELEMENT_ORDER_KEY = 'moye.elementOrder'
 const EXTENDED_ORDER_KEY = 'moye.extendedOrder'
@@ -230,6 +237,8 @@ function focusElementSearch(): void {
 
 onMounted(() => {
   window.addEventListener('focus-element-search', focusElementSearch)
+  // 拖拽在窗口外结束或在别处被取消时，兜底清掉拖动状态，避免顶部工具条一直停在“移到最外层”
+  window.addEventListener('dragend', endPathDrag)
   void workspace.load()
   nowTimer = window.setInterval(() => {
     nowTick.value = Date.now()
@@ -238,6 +247,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('focus-element-search', focusElementSearch)
+  window.removeEventListener('dragend', endPathDrag)
   window.clearInterval(nowTimer)
 })
 
@@ -249,8 +259,8 @@ function onFileSearch(): void {
   }, 220)
 }
 
-function openFile(relativePath: string): void {
-  void workspace.openFile(relativePath).catch((error: Error) => ui.toast(error.message, 'error'))
+function openFile(workspaceId: string, relativePath: string): void {
+  void workspace.openFile(workspaceId, relativePath).catch((error: Error) => ui.toast(error.message, 'error'))
 }
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif'])
@@ -266,25 +276,27 @@ function formatSize(bytes: number): string {
 }
 
 /** 图片在弹层中预览，文本仍按文稿打开 */
-async function openTreeNode(row: { relativePath: string; ext?: string; name: string }): Promise<void> {
+async function openTreeNode(row: FlatNode): Promise<void> {
   if (!isImageRow(row.ext)) {
-    openFile(row.relativePath)
+    openFile(row.workspaceId, row.relativePath)
     return
   }
   try {
-    const data = await window.api.workspace.imagePreview(row.relativePath)
+    const data = await window.api.workspace.imagePreview(row.relativePath, row.workspaceId)
     ui.openImage(data.dataUrl, data.name, `${data.mime} · ${formatSize(data.size)}`)
   } catch (error) {
     ui.toast((error as Error).message || '图片预览失败', 'error')
   }
 }
 
-async function openSearchHit(relativePath: string, line: number): Promise<void> {
-  await workspace.openFile(relativePath)
-  const text = await window.api.workspace.readFile(relativePath).catch(() => '')
+async function openSearchHit(hit: WorkspaceSearchHit): Promise<void> {
+  const workspaceId = hit.workspaceId ?? workspace.activeId
+  if (!workspaceId) return
+  await workspace.openFile(workspaceId, hit.relativePath)
+  const text = await window.api.workspace.readFile(hit.relativePath, workspaceId).catch(() => '')
   const offset = text
     .split('\n')
-    .slice(0, line - 1)
+    .slice(0, hit.line - 1)
     .join('\n').length
   editorApi.current?.revealOffset(offset)
 }
@@ -303,7 +315,8 @@ async function openRecentItem(item: RecentItem): Promise<void> {
       await documents.restoreRecovery(item.documentId)
       return
     }
-    if (item.relativePath) await workspace.openFile(item.relativePath)
+    const activeId = workspace.info?.workspaceId
+    if (item.relativePath && activeId) await workspace.openFile(activeId, item.relativePath)
   } catch (error) {
     ui.toast((error as Error).message || '打开文稿失败', 'error')
   }
@@ -318,7 +331,8 @@ function recentLocation(item: RecentItem): string {
 /** 删除「最近」中的记录：草稿只丢弃未保存内容，磁盘文稿仍走回收站流程。 */
 async function removeRecentItem(item: RecentItem): Promise<void> {
   if (item.kind !== 'draft' || !item.documentId) {
-    if (item.relativePath) await removeFile(item.relativePath)
+    const activeId = workspace.info?.workspaceId
+    if (item.relativePath && activeId) await removeFile(activeId, item.relativePath)
     return
   }
   const documentId = item.documentId
@@ -340,16 +354,22 @@ async function removeRecentItem(item: RecentItem): Promise<void> {
 }
 
 function beginCreate(mode: 'file' | 'folder'): void {
-  prompt.value = { mode, parent: '', value: '' }
+  const activeId = workspace.activeId
+  if (!activeId) {
+    ui.toast('请先打开一个工作目录', 'warning')
+    return
+  }
+  prompt.value = { mode, workspaceId: activeId, parent: '', value: '' }
   void nextTick(() => newInput.value?.focus())
 }
 
-function beginRename(relativePath: string): void {
+function beginRename(row: FlatNode): void {
   prompt.value = {
     mode: 'rename',
-    parent: workspace.dirname(relativePath),
-    target: relativePath,
-    value: relativePath.split('/').pop() ?? ''
+    workspaceId: row.workspaceId,
+    parent: workspace.dirname(row.relativePath),
+    target: row.relativePath,
+    value: row.relativePath.split('/').pop() ?? ''
   }
   void nextTick(() => newInput.value?.focus())
 }
@@ -363,9 +383,9 @@ async function confirmPrompt(): Promise<void> {
     return
   }
   try {
-    if (value.mode === 'file') await workspace.createFile(value.parent, name)
-    else if (value.mode === 'folder') await workspace.createFolder(value.parent, name)
-    else if (value.target) await workspace.rename(value.target, name)
+    if (value.mode === 'file') await workspace.createFile(value.workspaceId, value.parent, name)
+    else if (value.mode === 'folder') await workspace.createFolder(value.workspaceId, value.parent, name)
+    else if (value.target) await workspace.rename(value.workspaceId, value.target, name)
   } catch (error) {
     ui.toast((error as Error).message, 'error')
   } finally {
@@ -373,7 +393,7 @@ async function confirmPrompt(): Promise<void> {
   }
 }
 
-async function removeFile(relativePath: string): Promise<void> {
+async function removeFile(workspaceId: string, relativePath: string): Promise<void> {
   const confirmed = await ui.askConfirm({
     title: '删除文件',
     message: `将把 ${relativePath} 移入回收站或应用恢复区，可从系统中恢复。确定继续？`,
@@ -382,13 +402,15 @@ async function removeFile(relativePath: string): Promise<void> {
   })
   if (!confirmed) return
   try {
-    const openTab = documents.tabs.find((tab) => tab.snapshot.relativePath === relativePath)
+    const openTab = documents.tabs.find(
+      (tab) => tab.snapshot.relativePath === relativePath && tab.snapshot.workspaceId === workspaceId
+    )
     if (openTab) {
       await documents.close(openTab.snapshot.documentId, true)
       // 文稿已被删除，关闭时留下的未保存草稿也一并丢弃，避免下次提示恢复一个不存在的文件
       await documents.discardRecovery(openTab.snapshot.documentId)
     }
-    await workspace.remove(relativePath)
+    await workspace.remove(workspaceId, relativePath)
   } catch (error) {
     ui.toast((error as Error).message, 'error')
   }
@@ -402,71 +424,227 @@ async function switchWorkspace(): Promise<void> {
   }
 }
 
+/** 选择一个目录追加到工作目录列表 */
+async function addWorkspaceRoot(): Promise<void> {
+  try {
+    await workspace.addRootDialog()
+  } catch (error) {
+    ui.toast((error as Error).message || '添加工作目录失败', 'error')
+  }
+}
+
+/** 从侧栏移除一个工作目录（只取消显示，不删除磁盘文件） */
+async function removeWorkspaceRoot(row: FlatNode): Promise<void> {
+  const confirmed = await ui.askConfirm({
+    title: '移除工作目录',
+    message: `将把「${row.name}」从侧栏移除，磁盘上的文件不受影响。确定继续？`,
+    confirmText: '移除'
+  })
+  if (!confirmed) return
+  try {
+    await workspace.removeRoot(row.workspaceId)
+  } catch (error) {
+    ui.toast((error as Error).message || '移除工作目录失败', 'error')
+  }
+}
+
 /* --------------------------- 拖放移动文件 --------------------------- */
 
-/** 正在拖动的条目相对路径；null 表示当前没有拖动文件 */
+/** 正在拖动的条目；null 表示当前没有拖动文件 */
 const dragPath = ref<string | null>(null)
-/** 高亮中的目标目录；空串代表工作区根目录 */
+/** 拖动条目所属的工作目录 */
+const dragRoot = ref<string | null>(null)
+/** 高亮中的目标目录；空串代表目标工作目录的根目录 */
 const dropTarget = ref<string | null>(null)
+/** 目标目录所属的工作目录 */
+const dropRoot = ref<string | null>(null)
+/** 指针当前停留的行（workspaceId::relativePath），用来提示「放在这里会进入这一行所属目录」 */
+const hoverRow = ref<string | null>(null)
+/** 根目录落点位于列表顶部还是底部 */
+const rootEdge = ref<'top' | 'bottom' | null>(null)
+/** 是否有外部文件夹正被拖入侧栏 */
+const externalDrop = ref(false)
 
-function startPathDrag(event: DragEvent, relativePath: string): void {
-  dragPath.value = relativePath
+function rowKey(row: FlatNode): string {
+  return `${row.workspaceId}::${row.relativePath}`
+}
+
+function startPathDrag(event: DragEvent, row: FlatNode): void {
+  dragPath.value = row.relativePath
+  dragRoot.value = row.workspaceId
   dropTarget.value = null
+  dropRoot.value = null
+  hoverRow.value = null
+  rootEdge.value = null
   // 用专用类型承载路径，避免被编辑器当成待插入的文本
-  event.dataTransfer?.setData('application/x-mdide-path', relativePath)
+  event.dataTransfer?.setData('application/x-mdide-path', row.relativePath)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
 }
 
 function endPathDrag(): void {
   dragPath.value = null
+  dragRoot.value = null
   dropTarget.value = null
+  dropRoot.value = null
+  hoverRow.value = null
+  rootEdge.value = null
 }
 
-/** 目标目录能否接收当前拖动项：不能是自己、自己的子目录，也不能是当前所在目录 */
-function canDropInto(targetDir: string): boolean {
+/** 目标目录能否接收当前拖动项：同一工作目录内，不能是自己、自己的子目录或当前所在目录 */
+function canDropInto(workspaceId: string, targetDir: string): boolean {
   const source = dragPath.value
-  if (!source) return false
+  const sourceRoot = dragRoot.value
+  if (!source || !sourceRoot) return false
+  if (sourceRoot !== workspaceId) return false
   if (source === targetDir) return false
   if (targetDir.startsWith(`${source}/`)) return false
   return workspace.dirname(source) !== targetDir
 }
 
-function onPathDragOver(event: DragEvent, targetDir: string): void {
-  if (!canDropInto(targetDir)) return
+/** 行对应的接收目录：根目录行与目录行是自己，文件行是它所在目录（整个展开区都能落） */
+function dropDirForRow(row: FlatNode): string {
+  if (row.kind === 'root' || row.kind === 'directory') return row.relativePath
+  return workspace.dirname(row.relativePath)
+}
+
+function onRowDragOver(event: DragEvent, row: FlatNode): void {
+  // 外部文件夹拖入时统一按「添加工作目录」处理，不进入内部移动逻辑
+  if (isExternalFileDrag(event)) {
+    onSidebarDragOver(event)
+    return
+  }
+  const targetDir = dropDirForRow(row)
+  if (!canDropInto(row.workspaceId, targetDir)) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   dropTarget.value = targetDir
+  dropRoot.value = row.workspaceId
+  hoverRow.value = rowKey(row)
+  rootEdge.value = null
 }
 
-function onPathDragLeave(targetDir: string): void {
-  if (dropTarget.value === targetDir) dropTarget.value = null
+function onRowDrop(event: DragEvent, row: FlatNode): void {
+  if (isExternalFileDrag(event)) {
+    void onSidebarDrop(event)
+    return
+  }
+  void dropInto(row.workspaceId, dropDirForRow(row))
 }
 
-async function dropInto(targetDir: string): Promise<void> {
+/** 最外层落点只在列表顶部与底部出现，落点是拖动项所属目录的根 */
+function onRootDragOver(event: DragEvent, edge: 'top' | 'bottom'): void {
+  if (isExternalFileDrag(event)) {
+    onSidebarDragOver(event)
+    return
+  }
+  const sourceRoot = dragRoot.value
+  if (!sourceRoot) return
+  const targetDir = ''
+  if (dragPath.value === '' || workspace.dirname(dragPath.value ?? '') === '') return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dropTarget.value = targetDir
+  dropRoot.value = sourceRoot
+  hoverRow.value = null
+  rootEdge.value = edge
+}
+
+function onRootDrop(event: DragEvent): void {
+  if (isExternalFileDrag(event)) {
+    void onSidebarDrop(event)
+    return
+  }
+  dropAtRoot()
+}
+
+async function dropInto(workspaceId: string, targetDir: string): Promise<void> {
   const source = dragPath.value
-  const canDrop = canDropInto(targetDir)
+  const canDrop = canDropInto(workspaceId, targetDir)
   endPathDrag()
   if (!source || !canDrop) return
   try {
-    await workspace.move(source, targetDir)
+    await workspace.move(workspaceId, source, targetDir)
   } catch (error) {
     ui.toast((error as Error).message || '移动失败', 'error')
   }
 }
 
+/** 顶部/底部「移到最外层」落点：目标始终是拖动项所属目录的根 */
+function dropAtRoot(): void {
+  const root = dropRoot.value ?? dragRoot.value
+  if (root) void dropInto(root, '')
+}
+
+/** 目录显示名，用于搜索结果里区分不同工作目录 */
+function rootName(workspaceId?: string): string {
+  if (!workspaceId) return ''
+  return (
+    workspace.roots.find((entry) => entry.workspace.workspaceId === workspaceId)?.workspace.name ?? ''
+  )
+}
+
+/** 打开当前活动目录的资源管理器位置 */
+function openActiveFolder(): void {
+  const id = workspace.info?.workspaceId
+  if (id) void openFolderInSystem(id, '')
+}
+
+/* ----------------------- 拖入外部文件夹作为目录 ---------------------- */
+
+function isExternalFileDrag(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files')
+}
+
+function onSidebarDragOver(event: DragEvent): void {
+  if (!isExternalFileDrag(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  externalDrop.value = true
+}
+
+function onSidebarDragLeave(event: DragEvent): void {
+  const next = event.relatedTarget as Node | null
+  if (next && (event.currentTarget as HTMLElement).contains(next)) return
+  // 外部拖拽离开时 dataTransfer 可能已被清空，这里不再校验类型，直接收起提示
+  externalDrop.value = false
+}
+
+/** 把拖入的文件夹追加为工作目录；不复制文件，只引用原路径 */
+async function onSidebarDrop(event: DragEvent): Promise<void> {
+  if (!isExternalFileDrag(event)) return
+  event.preventDefault()
+  externalDrop.value = false
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  for (const file of files) {
+    let path = ''
+    try {
+      path = window.api.app.pathForFile(file)
+    } catch {
+      // 非真实文件（如页面内合成的拖拽项）拿不到本地路径，直接跳过
+      continue
+    }
+    if (!path) continue
+    try {
+      await workspace.addRoot(path)
+    } catch (error) {
+      ui.toast((error as Error).message || '添加工作目录失败', 'error')
+    }
+  }
+}
+
 /** 在系统资源管理器中选中文件 */
-async function revealFile(relativePath: string): Promise<void> {
+async function revealFile(row: FlatNode): Promise<void> {
   try {
-    await workspace.reveal(relativePath)
+    await workspace.reveal(row.workspaceId, row.relativePath)
   } catch (error) {
     ui.toast((error as Error).message || '无法打开文件所在位置', 'error')
   }
 }
 
-/** 在系统资源管理器中打开目录（空串为工作区根目录） */
-async function openFolderInSystem(relativePath: string): Promise<void> {
+/** 在系统资源管理器中打开目录（空串为对应工作目录的根目录） */
+async function openFolderInSystem(workspaceId: string, relativePath: string): Promise<void> {
   try {
-    await workspace.openFolder(relativePath)
+    await workspace.openFolder(workspaceId, relativePath)
   } catch (error) {
     ui.toast((error as Error).message || '无法打开所在目录', 'error')
   }
@@ -669,20 +847,40 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
       </div>
     </section>
 
-    <section v-else>
+    <section
+      v-else
+      class="files-section"
+      :class="{ 'external-drop': externalDrop }"
+      @dragover="onSidebarDragOver"
+      @dragleave="onSidebarDragLeave"
+      @drop.prevent="onSidebarDrop"
+    >
+      <div v-if="externalDrop" class="sidebar-drop-hint">
+        <Icon name="folder-plus" :size="18" />
+        <span>松开即可添加为工作目录<small>只引用原文件夹，不复制文件</small></span>
+      </div>
+
       <div class="folder-row">
         <Icon name="folder-open" :size="14" />
-        <b :title="workspace.info?.rootPath">{{ workspace.info?.name ?? '未打开工作区' }}</b>
-        <span v-if="workspace.info" class="folder-actions">
+        <b>
+          工作目录<span v-if="workspace.roots.length" class="folder-count">{{ workspace.roots.length }}</span>
+        </b>
+        <span class="folder-actions">
           <button
+            v-if="workspace.info"
             class="iconbtn small"
-            title="在资源管理器中打开"
-            aria-label="在资源管理器中打开"
-            @click="openFolderInSystem('')"
+            title="在资源管理器中打开当前工作目录"
+            aria-label="在资源管理器中打开当前工作目录"
+            @click="openActiveFolder"
           >
             <Icon name="external-link" :size="13" />
           </button>
-          <button class="iconbtn small" title="打开工作区" aria-label="打开工作区" @click="switchWorkspace">
+          <button
+            class="iconbtn small"
+            title="添加文件夹到工作目录"
+            aria-label="添加文件夹到工作目录"
+            @click="addWorkspaceRoot"
+          >
             <Icon name="folder-plus" :size="14" />
           </button>
         </span>
@@ -700,7 +898,7 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
 
       <div v-if="!workspace.info" class="empty-state">
         <Icon name="folder" :size="24" />
-        <p>打开一个工作区，开始整理文稿</p>
+        <p>打开或拖入一个文件夹，开始整理文稿</p>
         <button class="ghostbtn" @click="switchWorkspace">选择目录</button>
       </div>
 
@@ -733,7 +931,10 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
             :key="item.key"
             class="recent-row"
             :class="{
-              active: item.relativePath && documents.activeTab?.snapshot.relativePath === item.relativePath
+              active:
+                item.relativePath &&
+                documents.activeTab?.snapshot.relativePath === item.relativePath &&
+                documents.activeTab?.snapshot.workspaceId === workspace.info?.workspaceId
             }"
             :title="item.relativePath ?? item.title"
             @click="openRecentItem(item)"
@@ -753,43 +954,103 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
           <p v-if="!workspace.recentItems.length" class="tree-empty">还没有最近编辑的文稿</p>
         </div>
 
-        <div
-          v-else-if="!workspace.searchQuery"
-          class="tree"
-          :class="{ 'drop-root': dropTarget === '' }"
-          @dragover="onPathDragOver($event, '')"
-          @dragleave="onPathDragLeave('')"
-          @drop.prevent="dropInto('')"
-        >
-          <div class="tree-actions">
-            <button class="textbtn" @click="beginCreate('file')">+ 新建文稿</button>
-            <button class="textbtn" @click="beginCreate('folder')">+ 新建目录</button>
+        <div v-else-if="!workspace.searchQuery" class="tree">
+          <div
+            class="tree-actions"
+            :class="{ 'is-dragging': Boolean(dragPath), 'drop-root': dropTarget === '' && rootEdge === 'top' }"
+            @dragover.stop="onRootDragOver($event, 'top')"
+            @drop.prevent.stop="onRootDrop"
+          >
+            <button
+              class="textbtn"
+              :title="workspace.info ? `在 ${workspace.info.name} 中新建文稿` : '新建文稿'"
+              @click="beginCreate('file')"
+            >
+              + 新建文稿
+            </button>
+            <button
+              class="textbtn"
+              :title="workspace.info ? `在 ${workspace.info.name} 中新建目录` : '新建目录'"
+              @click="beginCreate('folder')"
+            >
+              + 新建目录
+            </button>
           </div>
-          <template v-for="row in workspace.visibleRows" :key="row.relativePath">
+          <template v-for="row in workspace.visibleRows" :key="rowKey(row)">
             <div
-              v-if="row.kind === 'directory'"
+              v-if="row.kind === 'root'"
+              class="tree-root"
+              :class="{
+                'is-current': row.workspaceId === workspace.activeId,
+                'drop-into': dropTarget === '' && dropRoot === row.workspaceId && hoverRow === rowKey(row),
+                'drop-hover': hoverRow === rowKey(row) && dropRoot !== row.workspaceId
+              }"
+              @dragover.stop="onRowDragOver($event, row)"
+              @drop.prevent.stop="onRowDrop($event, row)"
+              @click="workspace.toggleRoot(row.workspaceId)"
+            >
+              <Icon
+                :name="workspace.collapsedRoots.has(row.workspaceId) ? 'right' : 'down'"
+                :size="10"
+              />
+              <Icon
+                :name="workspace.collapsedRoots.has(row.workspaceId) ? 'folder' : 'folder-open'"
+                :size="13"
+              />
+              <span class="label" :title="row.rootPath">{{ row.name }}</span>
+              <span v-if="row.workspaceId === workspace.activeId" class="root-badge">当前</span>
+              <span class="row-actions" @click.stop>
+                <button
+                  title="设为当前工作目录"
+                  aria-label="设为当前工作目录"
+                  @click="workspace.setActiveRoot(row.workspaceId)"
+                >
+                  <Icon name="check-circle" :size="12" />
+                </button>
+                <button
+                  title="在资源管理器中打开"
+                  aria-label="在资源管理器中打开"
+                  @click="openFolderInSystem(row.workspaceId, '')"
+                >
+                  <Icon name="external-link" :size="12" />
+                </button>
+                <button title="移除工作目录" aria-label="移除工作目录" @click="removeWorkspaceRoot(row)">
+                  <Icon name="x" :size="12" />
+                </button>
+              </span>
+            </div>
+            <div
+              v-else-if="row.kind === 'directory'"
               class="tree-row"
               :class="{
-                'drop-into': dropTarget === row.relativePath,
-                'drag-source': dragPath === row.relativePath
+                'drop-into': dropTarget === row.relativePath && dropRoot === row.workspaceId,
+                'drop-hover':
+                  hoverRow === rowKey(row) &&
+                  !(dropTarget === row.relativePath && dropRoot === row.workspaceId),
+                'drag-source': dragPath === row.relativePath && dragRoot === row.workspaceId
               }"
               :style="{ paddingLeft: `${6 + row.depth * 13}px` }"
               draggable="true"
-              @dragstart.stop="startPathDrag($event, row.relativePath)"
+              @dragstart.stop="startPathDrag($event, row)"
               @dragend="endPathDrag"
-              @dragover.stop="onPathDragOver($event, row.relativePath)"
-              @dragleave="onPathDragLeave(row.relativePath)"
-              @drop.prevent.stop="dropInto(row.relativePath)"
-              @click="workspace.toggle(row.relativePath)"
+              @dragover.stop="onRowDragOver($event, row)"
+              @drop.prevent.stop="onRowDrop($event, row)"
+              @click="workspace.toggle(row.workspaceId, row.relativePath)"
             >
-              <Icon :name="workspace.expanded.has(row.relativePath) ? 'down' : 'right'" :size="10" />
-              <Icon :name="workspace.expanded.has(row.relativePath) ? 'folder-open' : 'folder'" :size="13" />
+              <Icon
+                :name="workspace.isExpanded(row.workspaceId, row.relativePath) ? 'down' : 'right'"
+                :size="10"
+              />
+              <Icon
+                :name="workspace.isExpanded(row.workspaceId, row.relativePath) ? 'folder-open' : 'folder'"
+                :size="13"
+              />
               <span class="label">{{ row.name }}</span>
               <span class="row-actions" @click.stop>
                 <button
                   title="在资源管理器中打开"
                   aria-label="在资源管理器中打开"
-                  @click="openFolderInSystem(row.relativePath)"
+                  @click="openFolderInSystem(row.workspaceId, row.relativePath)"
                 >
                   <Icon name="external-link" :size="12" />
                 </button>
@@ -799,14 +1060,18 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
               v-else
               class="tree-row"
               :class="{
-                active: documents.activeTab?.snapshot.relativePath === row.relativePath,
-                'drag-source': dragPath === row.relativePath
+                active:
+                  documents.activeTab?.snapshot.relativePath === row.relativePath &&
+                  documents.activeTab?.snapshot.workspaceId === row.workspaceId,
+                'drop-hover': hoverRow === rowKey(row),
+                'drag-source': dragPath === row.relativePath && dragRoot === row.workspaceId
               }"
               :style="{ paddingLeft: `${8 + row.depth * 13}px` }"
               draggable="true"
-              @dragstart.stop="startPathDrag($event, row.relativePath)"
+              @dragstart.stop="startPathDrag($event, row)"
               @dragend="endPathDrag"
-              @dragover.stop.prevent
+              @dragover.stop="onRowDragOver($event, row)"
+              @drop.prevent.stop="onRowDrop($event, row)"
               @click="openTreeNode(row)"
             >
               <Icon :name="isImageRow(row.ext) ? 'image' : 'file'" :size="12" />
@@ -815,20 +1080,31 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
                 <button
                   title="在资源管理器中显示"
                   aria-label="在资源管理器中显示"
-                  @click="revealFile(row.relativePath)"
+                  @click="revealFile(row)"
                 >
                   <Icon name="external-link" :size="12" />
                 </button>
-                <button title="重命名" aria-label="重命名" @click="beginRename(row.relativePath)">
+                <button title="重命名" aria-label="重命名" @click="beginRename(row)">
                   <Icon name="pen" :size="12" />
                 </button>
-                <button title="删除" aria-label="删除" @click="removeFile(row.relativePath)">
+                <button title="删除" aria-label="删除" @click="removeFile(row.workspaceId, row.relativePath)">
                   <Icon name="trash" :size="12" />
                 </button>
               </span>
             </div>
           </template>
           <p v-if="!workspace.visibleRows.length" class="tree-empty">没有匹配的文件</p>
+          <div
+            class="tree-drop-end"
+            :class="{
+              'is-dragging': Boolean(dragPath),
+              'drop-root': dropTarget === '' && rootEdge === 'bottom'
+            }"
+            @dragover.stop="onRootDragOver($event, 'bottom')"
+            @drop.prevent.stop="onRootDrop"
+          >
+            <span>移到最外层</span>
+          </div>
         </div>
 
         <div v-else class="search-results">
@@ -837,11 +1113,11 @@ async function openFolderInSystem(relativePath: string): Promise<void> {
           </div>
           <button
             v-for="(hit, index) in workspace.searchResults"
-            :key="`${hit.relativePath}-${index}`"
+            :key="`${hit.workspaceId}-${hit.relativePath}-${index}`"
             class="search-hit"
-            @click="openSearchHit(hit.relativePath, hit.line)"
+            @click="openSearchHit(hit)"
           >
-            <b>{{ hit.relativePath }} · 第 {{ hit.line }} 行</b>
+            <b>{{ rootName(hit.workspaceId) }} / {{ hit.relativePath }} · 第 {{ hit.line }} 行</b>
             <small>{{ hit.excerpt }}</small>
           </button>
           <p v-if="!workspace.searchResults.length" class="tree-empty">没有找到匹配内容</p>

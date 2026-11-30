@@ -323,6 +323,7 @@ export class ChangeService {
         operationId: operation.operationId,
         kind: operation.kind,
         relativePath: null,
+        workspaceId: 'workspaceId' in operation ? operation.workspaceId : null,
         documentId: 'guard' in operation ? operation.guard.documentId : null,
         beforeHash: null,
         afterHash: null,
@@ -597,14 +598,19 @@ export class ChangeService {
     operation: ChangeOperation & { kind: 'create_document' },
     step: Step
   ): Promise<OperationResult> {
-    const workspace = this.workspace.getCurrent()
-    if (!workspace || workspace.workspaceId !== operation.workspaceId) {
-      throw new AppError('OUT_OF_SCOPE', '目标工作区已变化，无法创建文件。')
+    const workspace = this.workspace.listRoots().find((item) => item.workspaceId === operation.workspaceId)
+    if (!workspace) {
+      throw new AppError('OUT_OF_SCOPE', '目标工作目录已移除，无法创建文件。')
     }
-    const created = await this.workspace.createFile(operation.relativePath, operation.content)
-    const abs = await this.workspace.resolveExisting(created)
+    const created = await this.workspace.createFile(
+      operation.relativePath,
+      operation.content,
+      workspace.workspaceId
+    )
+    const abs = await this.workspace.resolveExisting(created, workspace.workspaceId)
     const snapshot = await this.documents.openPath(abs, true)
     step.relativePath = created
+    step.workspaceId = workspace.workspaceId
     step.documentId = snapshot.documentId
     step.afterHash = sha256(operation.content)
     return {
@@ -628,8 +634,12 @@ export class ChangeService {
       throw new AppError('REVISION_CONFLICT', '文档在删除前已被修改，请重新确认。')
     }
     const { relativePath, workspaceId } = session
-    if (!relativePath || !workspaceId || this.workspace.getCurrent()?.workspaceId !== workspaceId) {
-      throw new AppError('OUT_OF_SCOPE', '只能删除当前工作区内的文档。')
+    if (
+      !relativePath ||
+      !workspaceId ||
+      !this.workspace.listRoots().some((root) => root.workspaceId === workspaceId)
+    ) {
+      throw new AppError('OUT_OF_SCOPE', '只能删除当前工作目录内的文档。')
     }
     if (session.dirty) {
       if (!session.absPath) throw new AppError('SAVE_FAILED', '文档尚未保存，无法删除。')
@@ -639,6 +649,7 @@ export class ChangeService {
     step.beforeHash = session.contentHash
     step.backupPath = await this.backupBefore(session.absPath, operation.operationId)
     step.relativePath = relativePath
+    step.workspaceId = workspaceId
     await this.workspace.remove(relativePath, workspaceId)
     await this.documents.close(session.documentId)
     return {
@@ -664,13 +675,13 @@ export class ChangeService {
       try {
         if (step.kind === 'create_document') {
           if (!step.relativePath) throw new AppError('FILE_NOT_FOUND')
-          const abs = await this.workspace.resolveExisting(step.relativePath)
+          const abs = await this.workspace.resolveExisting(step.relativePath, step.workspaceId)
           const current = await readFile(abs)
           if (step.afterHash && sha256(current) !== step.afterHash) {
             conflict = true
             throw new AppError('RECOVERY_CONFLICT', '文件在创建后又被修改，未删除。')
           }
-          await this.workspace.remove(step.relativePath)
+          await this.workspace.remove(step.relativePath, step.workspaceId)
           step.status = 'restored'
           results.push({
             operationId: step.operationId,
@@ -688,9 +699,11 @@ export class ChangeService {
             conflict = true
             throw new AppError('RECOVERY_CONFLICT', '缺少恢复副本，无法恢复已删除文件。')
           }
-          const workspace = this.workspace.getCurrent()
-          if (!workspace) throw new AppError('OUT_OF_SCOPE')
-          const target = join(workspace.rootPath, step.relativePath)
+          const owner = step.workspaceId
+            ? this.workspace.listRoots().find((root) => root.workspaceId === step.workspaceId)
+            : this.workspace.getCurrent()
+          if (!owner) throw new AppError('OUT_OF_SCOPE', '原工作目录已移除，无法恢复文件。')
+          const target = join(owner.rootPath, step.relativePath)
           if (await pathExists(target)) {
             conflict = true
             throw new AppError('RECOVERY_CONFLICT', '原位置已有同名文件，未覆盖。')

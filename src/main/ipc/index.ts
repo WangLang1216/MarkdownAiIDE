@@ -19,7 +19,6 @@ import type {
   StartTaskInput
 } from '@shared/types'
 import { AppError, toErrorInfo } from '@shared/errors'
-import { isPathInside } from '../utils/fs'
 import { pathExists } from '../utils/fs'
 import { appPaths, configureCacheDir, configureDemoWorkspace, resolveDemoWorkspacePath } from '../utils/paths'
 import { migrateDemoWorkspace } from '../app/demo'
@@ -115,8 +114,8 @@ export function registerIpc(context: IpcContext): void {
   }
 
   const allowDocumentPath = (path: string): boolean => {
-    const current = context.workspace.getCurrent()
-    if (current && isPathInside(current.rootPath, path)) return true
+    // 用户已授权的范围：任意一个已显示的工作目录，或最近打开过的文件
+    if (context.workspace.findRoot(path)) return true
     return context.settings.get().recentFiles.some((entry) => samePath(entry.path, path))
   }
 
@@ -296,7 +295,14 @@ export function registerIpc(context: IpcContext): void {
 
   /* ----------------------------- workspace ---------------------------- */
 
+  /** 记录当前显示的工作目录列表，供下次启动恢复 */
+  async function persistWorkspaceRoots(): Promise<void> {
+    const roots = context.workspace.listRoots().map((root) => root.rootPath)
+    await context.settings.setWorkspaceRoots(roots, context.workspace.getCurrent()?.rootPath ?? '')
+  }
+
   handle(IPC.workspace.current, async () => context.workspace.getCurrent())
+  handle(IPC.workspace.roots, async () => context.workspace.listRoots())
 
   handle(IPC.workspace.openDialog, async () => {
     const result = await dialog.showOpenDialog(window, {
@@ -305,6 +311,38 @@ export function registerIpc(context: IpcContext): void {
     })
     if (result.canceled || !result.filePaths[0]) return null
     return openWorkspace(result.filePaths[0])
+  })
+
+  handle(IPC.workspace.addDialog, async () => {
+    const result = await dialog.showOpenDialog(window, {
+      title: '添加工作目录',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    return addRoot(result.filePaths[0])
+  })
+
+  handle(IPC.workspace.addRoot, async (path) => {
+    const value = asString(path, '工作目录路径')
+    if (!isAbsolute(value)) throw new AppError('INVALID_INPUT', '请提供目录的绝对路径。')
+    return addRoot(value)
+  })
+
+  handle(IPC.workspace.removeRoot, async (workspaceId) => {
+    const roots = await context.workspace.removeRoot(asString(workspaceId, '工作目录标识'))
+    await persistWorkspaceRoots()
+    broadcast(IPC.events.workspaceChanged, {
+      workspaceId: context.workspace.getCurrent()?.workspaceId ?? '',
+      reason: 'reset',
+      relativePath: ''
+    })
+    return roots
+  })
+
+  handle(IPC.workspace.activateRoot, async (workspaceId) => {
+    const info = context.workspace.activateRoot(asString(workspaceId, '工作目录标识'))
+    if (info) await persistWorkspaceRoots()
+    return info
   })
 
   handle(IPC.workspace.openPath, async (path) => {
@@ -317,6 +355,21 @@ export function registerIpc(context: IpcContext): void {
   async function openWorkspace(path: string) {
     const info = await context.workspace.open(path)
     await context.settings.rememberWorkspace(info.rootPath)
+    await persistWorkspaceRoots()
+    broadcast(IPC.events.workspaceChanged, {
+      workspaceId: info.workspaceId,
+      reason: 'reset',
+      relativePath: ''
+    })
+    broadcast(IPC.events.settingsChanged, context.settings.get())
+    return info
+  }
+
+  async function addRoot(path: string) {
+    const info = await context.workspace.addRoot(path)
+    context.workspace.activateRoot(info.workspaceId)
+    await context.settings.rememberWorkspace(info.rootPath)
+    await persistWorkspaceRoots()
     broadcast(IPC.events.workspaceChanged, {
       workspaceId: info.workspaceId,
       reason: 'reset',
@@ -327,71 +380,92 @@ export function registerIpc(context: IpcContext): void {
   }
 
   handle(IPC.workspace.tree, async () => {
-    const current = context.workspace.getCurrent()
-    if (!current) return null
-    return { workspace: current, tree: await context.workspace.tree() }
+    if (!context.workspace.listRoots().length) return null
+    return context.workspace.allTrees()
   })
 
-  handle(IPC.workspace.readFile, async (relativePath) =>
-    context.workspace.readText(asString(relativePath, '相对路径')).then((result) => result.text)
+  handle(IPC.workspace.readFile, async (relativePath, workspaceId) =>
+    context.workspace
+      .readText(asString(relativePath, '相对路径'), typeof workspaceId === 'string' ? workspaceId : null)
+      .then((result) => result.text)
   )
 
   handle(IPC.workspace.createFile, async (input) => {
     const data = asRecord(input, '创建参数')
     const relativePath = asString(data.relativePath, '相对路径')
     const content = typeof data.content === 'string' ? data.content : ''
-    const created = await context.workspace.createFile(relativePath, content)
+    const workspaceId = typeof data.workspaceId === 'string' ? data.workspaceId : null
+    const created = await context.workspace.createFile(relativePath, content, workspaceId)
     let document = null
     if (data.open !== false) {
-      const current = context.workspace.getCurrent()
-      if (current) document = await context.documents.openPath(resolve(current.rootPath, created), true)
+      const owner = context.workspace.requireRoot(workspaceId)
+      document = await context.documents.openPath(resolve(owner.rootPath, created), true)
     }
     return { relativePath: created, document }
   })
 
-  handle(IPC.workspace.imagePreview, async (relativePath) =>
-    context.workspace.imagePreview(asString(relativePath, '图片路径'))
+  handle(IPC.workspace.imagePreview, async (relativePath, workspaceId) =>
+    context.workspace.imagePreview(
+      asString(relativePath, '图片路径'),
+      typeof workspaceId === 'string' ? workspaceId : null
+    )
   )
 
-  handle(IPC.workspace.createFolder, async (relativePath) =>
-    context.workspace.createFolder(asString(relativePath, '相对路径'))
+  handle(IPC.workspace.createFolder, async (relativePath, workspaceId) =>
+    context.workspace.createFolder(
+      asString(relativePath, '相对路径'),
+      typeof workspaceId === 'string' ? workspaceId : null
+    )
   )
 
-  handle(IPC.workspace.rename, async (from, to) => {
+  handle(IPC.workspace.rename, async (from, to, workspaceId) => {
     const fromPath = asString(from, '原路径')
     const toPath = asString(to, '新路径')
-    const result = await context.workspace.rename(fromPath, toPath)
-    await context.documents.handleRenamed(fromPath, toPath)
+    const ownerId = typeof workspaceId === 'string' ? workspaceId : null
+    const result = await context.workspace.rename(fromPath, toPath, ownerId)
+    await context.documents.handleRenamed(fromPath, toPath, ownerId ?? undefined)
     return result
   })
 
-  handle(IPC.workspace.move, async (from, toDir) => {
+  handle(IPC.workspace.move, async (from, toDir, workspaceId) => {
     const fromPath = asString(from, '原路径')
     const targetDir = typeof toDir === 'string' ? toDir : ''
-    const result = await context.workspace.move(fromPath, targetDir)
+    const ownerId = typeof workspaceId === 'string' ? workspaceId : null
+    const result = await context.workspace.move(fromPath, targetDir, ownerId)
     if (result.relativePath && result.relativePath !== fromPath) {
-      await context.documents.handleRenamed(fromPath, result.relativePath)
+      await context.documents.handleRenamed(fromPath, result.relativePath, ownerId ?? undefined)
     }
     return result
   })
 
-  handle(IPC.workspace.remove, async (relativePath) => {
+  handle(IPC.workspace.remove, async (relativePath, workspaceId) => {
     const value = asString(relativePath, '相对路径')
-    const result = await context.workspace.remove(value)
-    await context.documents.handleWorkspaceEvent('unlink', value)
+    const ownerId = typeof workspaceId === 'string' ? workspaceId : null
+    const result = await context.workspace.remove(value, ownerId)
+    await context.documents.handleWorkspaceEvent('unlink', value, ownerId ?? undefined)
     return result
   })
 
-  handle(IPC.workspace.search, async (query, limit) =>
-    context.workspace.search(asString(query, '关键词'), Number(limit) || 40)
+  handle(IPC.workspace.search, async (query, limit, workspaceId) =>
+    context.workspace.search(
+      asString(query, '关键词'),
+      Number(limit) || 40,
+      typeof workspaceId === 'string' ? workspaceId : null
+    )
   )
 
-  handle(IPC.workspace.reveal, async (relativePath) =>
-    context.workspace.reveal(asString(relativePath, '相对路径'))
+  handle(IPC.workspace.reveal, async (relativePath, workspaceId) =>
+    context.workspace.reveal(
+      asString(relativePath, '相对路径'),
+      typeof workspaceId === 'string' ? workspaceId : null
+    )
   )
 
-  handle(IPC.workspace.openFolder, async (relativePath) =>
-    context.workspace.openFolder(typeof relativePath === 'string' ? relativePath : '')
+  handle(IPC.workspace.openFolder, async (relativePath, workspaceId) =>
+    context.workspace.openFolder(
+      typeof relativePath === 'string' ? relativePath : '',
+      typeof workspaceId === 'string' ? workspaceId : null
+    )
   )
 
   handle(IPC.workspace.recent, async () =>
@@ -418,10 +492,17 @@ export function registerIpc(context: IpcContext): void {
     if (migration) {
       configureDemoWorkspace(next.storage.demoWorkspaceDir)
       await context.settings.relocateWorkspacePath(migration.from, migration.to)
-      // 正在浏览旧示例目录时，把工作区切到新位置；打开中的文稿统一改到新路径
-      const current = context.workspace.getCurrent()
-      if (current && samePath(current.rootPath, migration.from)) {
-        await openWorkspace(migration.to)
+      // 旧示例目录若正在显示，就地换成新路径，其余工作目录保持不变
+      const shown = context.workspace.listRoots().some((root) => samePath(root.rootPath, migration.from))
+      if (shown) {
+        const info = await context.workspace.replaceRoot(migration.from, migration.to)
+        await context.settings.rememberWorkspace(info.rootPath)
+        await persistWorkspaceRoots()
+        broadcast(IPC.events.workspaceChanged, {
+          workspaceId: info.workspaceId,
+          reason: 'reset',
+          relativePath: ''
+        })
       }
       await context.documents.relocateWorkspaceRoot(migration.from, migration.to)
       broadcast(IPC.events.toast, {
@@ -518,8 +599,7 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.references.add, async (input) => {
     const data = asRecord(input, '参考材料') as unknown as AddSourceInput
     if (data.kind === 'file' && data.path) {
-      const current = context.workspace.getCurrent()
-      if (!current || !isPathInside(current.rootPath, resolve(data.path))) {
+      if (!context.workspace.findRoot(resolve(data.path))) {
         throw new AppError('OUT_OF_SCOPE', '工作区外的文件请使用“选择文件”按钮。')
       }
     }

@@ -306,7 +306,7 @@ async function bootstrap(): Promise<void> {
   documents.onConflict((conflict) => notifier.conflict(conflict))
   workspace.onWorkspaceChange((event) => {
     notifier.workspace(event)
-    void documents.handleWorkspaceEvent(event.reason, event.relativePath)
+    void documents.handleWorkspaceEvent(event.reason, event.relativePath, event.workspaceId)
   })
 
   mainWindow.on('focus', () => {
@@ -399,23 +399,43 @@ async function bootstrapWorkspace(
   workspace: WorkspaceService,
   documents: DocumentService
 ): Promise<void> {
-  let opened = false
-  for (const path of settings.get().recentWorkspaces) {
+  // 先按上次显示的工作目录列表恢复多个目录
+  let restoredRoots = 0
+  for (const path of settings.get().workspaceRoots) {
     if (!(await pathExists(path))) continue
     try {
-      await workspace.open(path)
-      opened = true
-      break
+      await workspace.addRoot(path)
+      restoredRoots += 1
     } catch {
       continue
     }
   }
-  if (!opened) {
-    const demo = appPaths().demoWorkspace
-    await ensureDemoWorkspace(demo)
-    await workspace.open(demo)
-    await settings.rememberWorkspace(demo)
+  if (restoredRoots > 0) {
+    const active = settings.get().activeWorkspaceRoot
+    if (active) workspace.activateRootPath(active)
+  } else {
+    let opened = false
+    for (const path of settings.get().recentWorkspaces) {
+      if (!(await pathExists(path))) continue
+      try {
+        await workspace.open(path)
+        opened = true
+        break
+      } catch {
+        continue
+      }
+    }
+    if (!opened) {
+      const demo = appPaths().demoWorkspace
+      await ensureDemoWorkspace(demo)
+      await workspace.open(demo)
+      await settings.rememberWorkspace(demo)
+    }
   }
+  await settings.setWorkspaceRoots(
+    workspace.listRoots().map((root) => root.rootPath),
+    workspace.getCurrent()?.rootPath ?? ''
+  )
 
   let restored = await documents.restoreUpdateSession(app.getVersion())
   if (!restored && settings.get().appBehavior.restoreSession) {

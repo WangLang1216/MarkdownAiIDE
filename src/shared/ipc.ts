@@ -37,8 +37,8 @@ import type {
   ThemeCompatibilityReport,
   DocThemeInfo,
   WorkspaceInfo,
+  WorkspaceRootTree,
   WorkspaceSearchHit,
-  WorkspaceTree,
   ExportPdfInput,
   ExportPdfResult,
   ChangeSetRecord,
@@ -85,7 +85,12 @@ export const IPC = {
   },
   workspace: {
     current: 'workspace:current',
+    roots: 'workspace:roots',
     openDialog: 'workspace:open-dialog',
+    addDialog: 'workspace:add-dialog',
+    addRoot: 'workspace:add-root',
+    removeRoot: 'workspace:remove-root',
+    activateRoot: 'workspace:activate-root',
     openPath: 'workspace:open-path',
     tree: 'workspace:tree',
     readFile: 'workspace:read-file',
@@ -275,6 +280,8 @@ export interface CreateFileInput {
   content?: string
   /** 创建后是否以标签页打开 */
   open?: boolean
+  /** 目标工作目录；缺省时使用当前活动目录 */
+  workspaceId?: string | null
 }
 
 /** 报告已创建的文件路径以及按需打开后生成的文稿快照。 */
@@ -287,10 +294,10 @@ export interface CreateFileResult {
 
 /** 将打开的工作区及其初始文件树作为一次调用结果返回。 */
 export interface WorkspaceTreeResult {
-  /** 与返回的文件树对应的工作区信息。 */
-  workspace: WorkspaceInfo
-  /** 扫描当前工作区并返回供文件侧栏展示的目录树。 */
-  tree: WorkspaceTree
+  /** 已显示的工作目录（含各自的文件树），顺序即侧栏顺序 */
+  roots: WorkspaceRootTree[]
+  /** 当前活动工作目录的标识 */
+  activeId: string | null
 }
 
 /** 描述新建或更新风格配置所需的输入；版本和时间由服务维护。 */
@@ -368,23 +375,33 @@ export interface DesktopAPI {
   }
   /** 工作区文件树、搜索、定位与文件操作能力。 */
   workspace: {
+    /** 当前活动工作目录；没有打开任何目录时为 null */
     current(): Promise<WorkspaceInfo | null>
+    /** 已显示的全部工作目录 */
+    roots(): Promise<WorkspaceInfo[]>
+    /** 选择并切换工作区：替换全部已显示目录 */
     openDialog(): Promise<WorkspaceInfo | null>
+    /** 选择目录并追加为新的工作目录 */
+    addDialog(): Promise<WorkspaceInfo | null>
+    /** 把指定绝对路径追加为工作目录 */
+    addRoot(path: string): Promise<WorkspaceInfo>
+    removeRoot(workspaceId: string): Promise<WorkspaceInfo[]>
+    activateRoot(workspaceId: string): Promise<WorkspaceInfo | null>
     openPath(path: string): Promise<WorkspaceInfo>
     tree(): Promise<WorkspaceTreeResult | null>
-    readFile(relativePath: string): Promise<string>
+    readFile(relativePath: string, workspaceId?: string | null): Promise<string>
     createFile(input: CreateFileInput): Promise<CreateFileResult>
-    imagePreview(relativePath: string): Promise<ImagePreviewData>
-    createFolder(relativePath: string): Promise<void>
-    rename(from: string, to: string): Promise<FileOperationResult>
-    /** 把文件或目录移动到另一个目录下；目标目录用空串表示工作区根目录 */
-    move(from: string, toDir: string): Promise<FileOperationResult>
-    remove(relativePath: string): Promise<FileOperationResult>
-    search(query: string, limit?: number): Promise<WorkspaceSearchHit[]>
+    imagePreview(relativePath: string, workspaceId?: string | null): Promise<ImagePreviewData>
+    createFolder(relativePath: string, workspaceId?: string | null): Promise<void>
+    rename(from: string, to: string, workspaceId?: string | null): Promise<FileOperationResult>
+    /** 把文件或目录移动到另一个目录下；目标目录用空串表示该工作目录的根目录 */
+    move(from: string, toDir: string, workspaceId?: string | null): Promise<FileOperationResult>
+    remove(relativePath: string, workspaceId?: string | null): Promise<FileOperationResult>
+    search(query: string, limit?: number, workspaceId?: string | null): Promise<WorkspaceSearchHit[]>
     /** 在系统文件管理器中选中目标条目 */
-    reveal(relativePath: string): Promise<void>
-    /** 用系统文件管理器打开目录本身；空串表示工作区根目录 */
-    openFolder(relativePath: string): Promise<void>
+    reveal(relativePath: string, workspaceId?: string | null): Promise<void>
+    /** 用系统文件管理器打开目录本身；空串表示对应工作目录的根目录 */
+    openFolder(relativePath: string, workspaceId?: string | null): Promise<void>
     recent(): Promise<RecentEntry[]>
   }
   /** 应用设置读取、修改和重置能力。 */

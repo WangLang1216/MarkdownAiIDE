@@ -180,8 +180,9 @@ export class DocumentService {
     }
 
     const disk = await readTextDocument(resolved)
-    const workspace = this.workspace.getCurrent()
-    const insideWorkspace = workspace ? isPathInside(workspace.rootPath, resolved) : false
+    // 文稿可能属于任意一个已显示的工作目录，按绝对路径归属到对应目录
+    const workspace = this.workspace.findRoot(resolved)
+    const insideWorkspace = Boolean(workspace)
     const session = new DocumentSession({
       documentId: newId('doc'),
       workspaceId: insideWorkspace ? workspace!.workspaceId : null,
@@ -310,11 +311,12 @@ export class DocumentService {
     if (result.canceled || !result.filePath) return false
     const target = resolve(result.filePath)
     const oldKey = session.absPath ? this.pathKey(session.absPath) : null
-    const insideWorkspace = workspace ? isPathInside(workspace.rootPath, target) : false
+    // 另存为到任意一个工作目录内都要重新绑定归属，否则相对路径会指错目录
+    const owner = this.workspace.findRoot(target)
     session.relocate(
       target,
-      insideWorkspace ? toPosix(relative(workspace!.rootPath, target)) : null,
-      insideWorkspace ? workspace!.workspaceId : null
+      owner ? toPosix(relative(owner.rootPath, target)) : null,
+      owner ? owner.workspaceId : null
     )
     if (oldKey) this.byPath.delete(oldKey)
     this.byPath.set(this.pathKey(target), session.documentId)
@@ -596,9 +598,12 @@ export class DocumentService {
     this.emit(session, 'external')
   }
 
-  /** 根据工作区事件检查已打开文稿的磁盘状态。 */
-  async handleWorkspaceEvent(reason: string, relativePath: string): Promise<void> {
-    const affected = [...this.sessions.values()].filter((session) => session.relativePath === relativePath)
+  /** 根据工作区事件检查已打开文稿的磁盘状态；多目录时按目录过滤，避免同名文件互相干扰 */
+  async handleWorkspaceEvent(reason: string, relativePath: string, workspaceId?: string): Promise<void> {
+    const affected = [...this.sessions.values()].filter(
+      (session) =>
+        session.relativePath === relativePath && (!workspaceId || session.workspaceId === workspaceId)
+    )
     for (const session of affected) {
       if (reason === 'change') await this.checkExternal(session.documentId)
       else if (reason === 'unlink') {
@@ -608,12 +613,13 @@ export class DocumentService {
     }
   }
 
-  /** 工作区文件被重命名后，同步打开中的会话路径 */
-  async handleRenamed(fromRel: string, toRel: string): Promise<void> {
-    const workspace = this.workspace.getCurrent()
+  /** 工作区文件被重命名或移动后，同步同目录下打开中的会话路径 */
+  async handleRenamed(fromRel: string, toRel: string, workspaceId?: string): Promise<void> {
+    const workspace = workspaceId ? this.workspace.requireRoot(workspaceId) : this.workspace.getCurrent()
     if (!workspace) return
     for (const session of this.sessions.values()) {
       if (!session.relativePath) continue
+      if (session.workspaceId !== workspace.workspaceId) continue
       if (session.relativePath === fromRel || session.relativePath.startsWith(`${fromRel}/`)) {
         const nextRel = `${toRel}${session.relativePath.slice(fromRel.length)}`
         const abs = resolve(workspace.rootPath, nextRel)
@@ -628,18 +634,16 @@ export class DocumentService {
   /**
    * 工作区根目录整体迁移（如修改示例文件区位置）后，
    * 把打开中的会话重新指向新根目录下的同一相对路径，避免保存时写回旧目录。
-   * 迁移后的目录不是当前工作区时，会话退回为独立的本地文稿。
    */
   async relocateWorkspaceRoot(fromRoot: string, toRoot: string): Promise<void> {
-    const current = this.workspace.getCurrent()
-    const insideCurrent = Boolean(current && isPathInside(current.rootPath, toRoot))
     for (const session of this.sessions.values()) {
       const abs = session.absPath
       if (!abs || !isPathInside(fromRoot, abs)) continue
       const rel = toPosix(relative(fromRoot, abs))
       const next = resolve(toRoot, rel)
       this.byPath.delete(this.pathKey(abs))
-      if (insideCurrent && current) session.relocate(next, rel, current.workspaceId)
+      const owner = this.workspace.findRoot(next)
+      if (owner) session.relocate(next, toPosix(relative(owner.rootPath, next)), owner.workspaceId)
       else session.relocate(next, null, null)
       this.byPath.set(this.pathKey(next), session.documentId)
       this.emit(session, 'external')

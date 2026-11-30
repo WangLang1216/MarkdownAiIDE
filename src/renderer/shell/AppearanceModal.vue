@@ -4,10 +4,11 @@
  */
 import { computed, ref } from 'vue'
 import type { ThemeCompatibilityReport, ThemeMode } from '@shared/types'
+import { docThemePreset } from '@shared/docTheme'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import Icon from '../components/Icon.vue'
-import SettingSelect from '../components/SettingSelect.vue'
+import PickerSelect from '../components/PickerSelect.vue'
 
 const settings = useSettingsStore()
 const ui = useUiStore()
@@ -38,6 +39,19 @@ const themeModes: Array<{ value: ThemeMode; label: string; className: string }> 
 ]
 
 const typography = computed(() => settings.settings.typography)
+/** 文稿主题指定字体时提示用户：改字体会退出该主题 */
+const themeFontNote = computed(() => {
+  const preset = docThemePreset(typography.value.docThemeId)
+  if (!preset.fontFamily) return ''
+  const name = settings.themes.find((theme) => theme.themeId === typography.value.docThemeId)?.name
+  return `${name ?? '当前文稿主题'}指定了正文字体；更换字体会切回「小彭友 · 默认」`
+})
+/** 主题限制版心时说明滑块上限，避免用户以为设置没生效 */
+const themeWidthNote = computed(() => {
+  const preset = docThemePreset(typography.value.docThemeId)
+  if (!preset.maxWidth || typography.value.maxWidth <= preset.maxWidth) return ''
+  return `当前主题把正文宽度限制在 ${preset.maxWidth}px`
+})
 const editorSettings = computed(() => settings.settings.editor)
 const prediction = computed(() => settings.settings.prediction)
 const exportSettings = computed(() => settings.settings.export)
@@ -225,8 +239,9 @@ async function resetDemoWorkspaceDir(): Promise<void> {
       <div class="setting-grid">
         <div class="field">
           <label for="body-font">正文字体</label>
-          <SettingSelect id="body-font" :model-value="typography.fontFamily" :options="fontOptions"
+          <PickerSelect id="body-font" heading="正文字体" :model-value="typography.fontFamily" :options="fontOptions"
             @update:model-value="patchTypography({ fontFamily: $event })" />
+          <small v-if="themeFontNote" class="field-hint">{{ themeFontNote }}</small>
         </div>
         <div class="field">
           <label>字号 {{ typography.fontSize }}px</label>
@@ -266,6 +281,7 @@ async function resetDemoWorkspaceDir(): Promise<void> {
             :value="typography.maxWidth"
             @input="patchTypography({ maxWidth: Number(($event.target as HTMLInputElement).value) })"
           />
+          <small v-if="themeWidthNote" class="field-hint">{{ themeWidthNote }}</small>
         </div>
       </div>
 
@@ -329,7 +345,7 @@ async function resetDemoWorkspaceDir(): Promise<void> {
       <div class="setting-grid">
         <div class="field">
           <label for="close-action">关闭窗口时</label>
-          <SettingSelect id="close-action" :model-value="behaviorSettings.closeAction" :options="closeOptions"
+          <PickerSelect id="close-action" heading="关闭窗口时" :model-value="behaviorSettings.closeAction" :options="closeOptions"
             @update:model-value="patchBehavior({ closeAction: $event })" />
           <small class="field-hint">选择“每次询问”时，可在弹窗里勾选不再提示</small>
         </div>
@@ -404,8 +420,9 @@ async function resetDemoWorkspaceDir(): Promise<void> {
       <div class="setting-grid">
         <div class="field">
           <label for="pdf-page-size">PDF 纸张</label>
-          <SettingSelect
+          <PickerSelect
             id="pdf-page-size"
+            heading="PDF 纸张"
             :model-value="exportSettings.pageSize"
             :options="pageSizeOptions"
             @update:model-value="patchExport({ pageSize: $event })"

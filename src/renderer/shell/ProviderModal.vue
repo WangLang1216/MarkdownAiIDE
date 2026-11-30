@@ -15,6 +15,8 @@ import { useAgentStore } from '../stores/agent'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import Icon from '../components/Icon.vue'
+import PickerSelect from '../components/PickerSelect.vue'
+import type { PickerOption } from '../components/picker'
 
 const agent = useAgentStore()
 const settings = useSettingsStore()
@@ -232,6 +234,34 @@ const kindLabels: Record<ProviderKind, string> = {
   custom: '自定义远程'
 }
 
+/** 服务类型选项：主标题保持简短，协议差异放到副标题里说明 */
+const kindOptions: Array<PickerOption<ProviderKind>> = [
+  {
+    value: 'openai',
+    label: 'OpenAI 兼容',
+    description: '官方 / 第三方 OpenAI 协议服务',
+    icon: 'sparkles'
+  },
+  {
+    value: 'ollama',
+    label: '本地 Ollama',
+    description: '运行在本机的离线模型',
+    icon: 'harddrive'
+  },
+  {
+    value: 'custom',
+    label: '自定义远程',
+    description: '自建网关或私有部署接口',
+    icon: 'server'
+  },
+  {
+    value: 'mock',
+    label: '内置演示（离线）',
+    description: '无需密钥，直接体验写作流程',
+    icon: 'robot'
+  }
+]
+
 onMounted(() => {
   void settings.refreshAppInfo()
 })
@@ -325,13 +355,13 @@ onMounted(() => {
             <input v-model="editing.name" type="text" placeholder="例如：DeepSeek" required />
           </div>
           <div class="field">
-            <label>服务类型</label>
-            <select v-model="editing.kind">
-              <option value="openai">OpenAI 兼容（官方 / 第三方）</option>
-              <option value="ollama">本地 Ollama</option>
-              <option value="custom">自定义远程</option>
-              <option value="mock">内置演示（离线）</option>
-            </select>
+            <label for="provider-kind">服务类型</label>
+            <PickerSelect
+              id="provider-kind"
+              v-model="editing.kind"
+              heading="服务类型"
+              :options="kindOptions"
+            />
           </div>
         </div>
         <div class="field-row">

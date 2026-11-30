@@ -1,0 +1,204 @@
+/**
+ * 内置文稿主题的视觉差异。
+ * 字体与版心宽度由 resolveArticleTypography 写入 CSS 变量；
+ * 这里只负责标题、引用、分隔线等装饰性规则。
+ */
+
+/* ------------------------------ 纸感 · 衬线 ------------------------------ */
+:root[data-doc-style='serif'] .markdown-body {
+  letter-spacing: 0.01em;
+}
+
+:root[data-doc-style='serif'] .markdown-body h1,
+:root[data-doc-style='serif'] .markdown-body h2,
+:root[data-doc-style='serif'] .markdown-body h3,
+:root[data-doc-style='serif'] .markdown-body h4,
+:root[data-doc-style='serif'] .markdown-body h5,
+:root[data-doc-style='serif'] .markdown-body h6 {
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+/* 衬线主题的章节标题用一条暖色细线与正文分层 */
+:root[data-doc-style='serif'] .markdown-body h2 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, #bfa274 38%, var(--line));
+}
+
+:root[data-doc-style='serif'] .markdown-body blockquote {
+  border-left: 2px solid color-mix(in srgb, #b6976a 48%, var(--line));
+  background: color-mix(in srgb, #f0e5d1 42%, transparent);
+  font-style: normal;
+}
+
+:root[data-doc-style='serif'] .markdown-body hr {
+  border-top-color: color-mix(in srgb, #bfa274 34%, var(--line));
+}
+
+:root[data-doc-style='serif'] .markdown-body code {
+  background: color-mix(in srgb, #efe3ce 46%, var(--code));
+}
+
+:root[data-doc-style='serif'] .markdown-body th {
+  background: color-mix(in srgb, #f0e7d6 58%, var(--side));
+}
+
+:root[data-doc-style='serif'] .markdown-body .md-toc {
+  background: color-mix(in srgb, #f6efe2 55%, var(--side));
+  border-color: color-mix(in srgb, #bfa274 30%, var(--line));
+}
+
+/* 深色下把暖色压到低透明度，避免整块发亮 */
+:root[data-theme='dark'][data-doc-style='serif'] .markdown-body blockquote {
+  background: color-mix(in srgb, #8a6f47 18%, transparent);
+  border-left-color: #8d744d;
+}
+
+:root[data-theme='dark'][data-doc-style='serif'] .markdown-body code {
+  background: color-mix(in srgb, #8a6f47 16%, var(--code));
+}
+
+:root[data-theme='dark'][data-doc-style='serif'] .markdown-body th {
+  background: color-mix(in srgb, #8a6f47 12%, var(--side));
+}
+
+:root[data-theme='dark'][data-doc-style='serif'] .markdown-body .md-toc {
+  background: color-mix(in srgb, #8a6f47 10%, var(--side));
+}
+
+/* 即时渲染：标题字重与引用底色跟随主题，字体与版心由变量控制 */
+:root[data-doc-style='serif'] .cm-md-h1,
+:root[data-doc-style='serif'] .cm-md-h2,
+:root[data-doc-style='serif'] .cm-md-h3,
+:root[data-doc-style='serif'] .cm-md-h4,
+:root[data-doc-style='serif'] .cm-md-h5,
+:root[data-doc-style='serif'] .cm-md-h6 {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:root[data-doc-style='serif'] .cm-md-quote {
+  --cm-line-bg: color-mix(in srgb, #f0e5d1 42%, var(--side));
+  border-left-color: color-mix(in srgb, #b6976a 48%, var(--line));
+}
+
+:root[data-theme='dark'][data-doc-style='serif'] .cm-md-quote {
+  --cm-line-bg: color-mix(in srgb, #8a6f47 18%, var(--side));
+  border-left-color: #8d744d;
+}
+
+/* ------------------------------ 极简 · 留白 ------------------------------ */
+:root[data-doc-style='minimal'] .markdown-body {
+  padding-top: 40px;
+  padding-bottom: 104px;
+}
+
+:root[data-doc-style='minimal'] .markdown-body h1 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  margin-bottom: 16px;
+}
+
+:root[data-doc-style='minimal'] .markdown-body h2 {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0;
+  margin: 36px 0 14px;
+}
+
+:root[data-doc-style='minimal'] .markdown-body h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 26px 0 10px;
+}
+
+:root[data-doc-style='minimal'] .markdown-body p {
+  margin: 12px 0;
+}
+
+/* 引用只保留灰色文字，去掉底色和竖线 */
+:root[data-doc-style='minimal'] .markdown-body blockquote {
+  padding: 0 0 0 2px;
+  border-left: 0;
+  background: none;
+  color: var(--muted);
+}
+
+/* 分隔线收敛成居中的短横 */
+:root[data-doc-style='minimal'] .markdown-body hr {
+  width: 56px;
+  margin: 40px auto;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+:root[data-doc-style='minimal'] .markdown-body a {
+  border-bottom: 0;
+}
+
+:root[data-doc-style='minimal'] .markdown-body a:hover {
+  border-bottom: 1px solid currentColor;
+}
+
+:root[data-doc-style='minimal'] .markdown-body pre {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+:root[data-doc-style='minimal'] .markdown-body th {
+  background: transparent;
+}
+
+:root[data-doc-style='minimal'] .markdown-body img {
+  border-radius: 0;
+}
+
+:root[data-doc-style='minimal'] .markdown-body .md-toc {
+  background: transparent;
+  border-color: var(--line);
+}
+
+/* 即时渲染：收紧标题层级、去掉引用块装饰，并让正文从更靠下的位置开始 */
+:root[data-doc-style='minimal'] .mode-live .cm-scroller {
+  padding-top: 38px;
+}
+
+:root[data-doc-style='minimal'] .cm-md-h1 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+
+:root[data-doc-style='minimal'] .cm-md-h2 {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+:root[data-doc-style='minimal'] .cm-md-h3 {
+  font-size: 15px;
+}
+
+:root[data-doc-style='minimal'] .cm-md-quote {
+  --cm-line-bg: transparent;
+  border-left: 0;
+  padding-left: 2px !important;
+  color: var(--muted);
+}
+
+/* 分屏预览保持紧凑，不被主题的宽松留白撑开 */
+:root[data-doc-style='minimal'] .mode-split .markdown-body {
+  padding: 28px 26px 70px;
+}
+
+:root[data-doc-style='minimal'] .mode-split .markdown-body h1 {
+  font-size: 23px;
+}
+
+:root[data-doc-style='minimal'] .mode-split .markdown-body h2 {
+  font-size: 16px;
+}
+
+:root[data-doc-style='minimal'] .mode-split .markdown-body h3 {
+  font-size: 14px;
+}

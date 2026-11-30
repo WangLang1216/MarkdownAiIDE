@@ -82,6 +82,7 @@ async function currentHtml(
     documentId: tab.snapshot.documentId,
     loadRemoteImages: settings.settings.editor.loadRemoteImages,
     includeTheme: settings.settings.export.includeTheme,
+    typography: settings.settings.typography,
     themeCss: settings.themeCss,
     themeScope: theme.kind === 'imported' ? theme.cssScopeId : null,
     dark: false,

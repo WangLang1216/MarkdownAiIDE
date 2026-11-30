@@ -82,8 +82,9 @@ export class MediaService {
     const session = this.documents.getSession(documentId)
     if (!session.absPath) throw new AppError('FILE_NOT_FOUND', '文档尚未保存，无法解析相对图片。')
     const docDir = dirname(session.absPath)
-    const workspace = this.workspace.getCurrent()
-    const root = workspace && isPathInside(workspace.rootPath, session.absPath) ? workspace.rootPath : docDir
+    // 文稿可能位于任意一个工作目录，按它所属的目录判断授权范围
+    const owner = this.workspace.findRoot(session.absPath)
+    const root = owner ? owner.rootPath : docDir
     const target = resolve(docDir, relativePath)
     if (!isPathInside(root, target)) throw new AppError('OUT_OF_SCOPE', '图片路径超出授权目录。')
     const real = await realpath(target).catch(() => null)

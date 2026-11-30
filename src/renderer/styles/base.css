@@ -403,7 +403,6 @@ kbd {
 .field input[type='text'],
 .field input[type='password'],
 .field input[type='number'],
-.field select,
 .field textarea {
   height: 34px;
   border: 1px solid var(--line);

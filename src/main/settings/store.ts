@@ -59,7 +59,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   openFiles: [],
   recentFiles: [],
-  recentWorkspaces: []
+  recentWorkspaces: [],
+  workspaceRoots: [],
+  activeWorkspaceRoot: ''
 }
 
 const clamp = (value: number, min: number, max: number, fallback: number): number =>
@@ -151,6 +153,21 @@ export class SettingsStore {
     await this.persist()
   }
 
+  /** 记录当前显示的工作目录列表与活动目录，供下次启动恢复 */
+  async setWorkspaceRoots(roots: string[], active: string): Promise<void> {
+    const next = roots.filter((path) => Boolean(path)).slice(0, 12)
+    if (
+      next.length === this.settings.workspaceRoots.length &&
+      next.every((path, index) => path === this.settings.workspaceRoots[index]) &&
+      active === this.settings.activeWorkspaceRoot
+    ) {
+      return
+    }
+    this.settings.workspaceRoots = next
+    this.settings.activeWorkspaceRoot = active
+    await this.persist()
+  }
+
   /** 工作区根目录整体迁移后，把历史记录里的旧路径改写为新路径 */
   async relocateWorkspacePath(fromRoot: string, toRoot: string): Promise<void> {
     const rewrite = (path: string): string => {
@@ -164,6 +181,8 @@ export class SettingsStore {
       path: rewrite(entry.path)
     }))
     this.settings.recentWorkspaces = [...new Set(this.settings.recentWorkspaces.map(rewrite))].slice(0, 8)
+    this.settings.workspaceRoots = [...new Set(this.settings.workspaceRoots.map(rewrite))].slice(0, 12)
+    this.settings.activeWorkspaceRoot = rewrite(this.settings.activeWorkspaceRoot)
     await this.persist()
   }
 
@@ -258,7 +277,14 @@ export class SettingsStore {
         ? settings.recentWorkspaces
             .filter((item): item is string => typeof item === 'string' && Boolean(item))
             .slice(0, 8)
-        : []
+        : [],
+      workspaceRoots: Array.isArray(settings.workspaceRoots)
+        ? settings.workspaceRoots
+            .filter((item): item is string => typeof item === 'string' && Boolean(item))
+            .slice(0, 12)
+        : [],
+      activeWorkspaceRoot:
+        typeof settings.activeWorkspaceRoot === 'string' ? settings.activeWorkspaceRoot.trim().slice(0, 512) : ''
     }
   }
 

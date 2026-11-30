@@ -137,6 +137,14 @@ export interface WorkspaceTree {
   generatedAt: number
 }
 
+/** 一个已显示的工作目录及其文件树。 */
+export interface WorkspaceRootTree {
+  /** 目录信息（标识、根路径与显示名）。 */
+  workspace: WorkspaceInfo
+  /** 该目录的文件树。 */
+  tree: WorkspaceTree
+}
+
 /** 表示工作区文本搜索结果及其行定位信息。 */
 export interface WorkspaceSearchHit {
   /** 相对于工作区根目录的路径；文稿尚未关联该目录时可为空。 */
@@ -147,6 +155,8 @@ export interface WorkspaceSearchHit {
   line: number
   /** 命中行上下文（截断） */
   excerpt: string
+  /** 命中所在的工作目录标识；多目录时用于定位文件 */
+  workspaceId?: string
   /** 文稿会话标识；用于关联标签、编辑请求或历史记录。 */
   documentId?: string
 }
@@ -493,6 +503,8 @@ export interface TransactionRecord {
     operationId: string
     kind: OperationKind
     relativePath: string | null
+    /** 操作所属工作目录；恢复时用来找回原来的目录 */
+    workspaceId?: string | null
     documentId: string | null
     beforeHash: string | null
     afterHash: string | null
@@ -807,6 +819,10 @@ export interface AppSettings {
   recentFiles: RecentEntry[]
   /** 用于工作区恢复和切换的根目录历史记录。 */
   recentWorkspaces: string[]
+  /** 上次显示的工作目录列表，重启后按此恢复多个工作目录 */
+  workspaceRoots: string[]
+  /** 上次活动的工作目录根路径 */
+  activeWorkspaceRoot: string
 }
 
 /** 定义关闭主窗口时的询问、托盘和退出行为。 */

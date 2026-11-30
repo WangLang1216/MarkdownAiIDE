@@ -82,23 +82,59 @@ export interface WorkspaceChangeEvent {
   relativePath: string
 }
 
+/** 比较两个路径是否指向同一位置（Windows 下忽略大小写） */
+function samePath(a: string, b: string): boolean {
+  const left = resolve(a)
+  const right = resolve(b)
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+
 /** 管理工作区根目录、文件树、监听、搜索及受工作区边界约束的文件操作。 */
 export class WorkspaceService {
-  private current: WorkspaceInfo | null = null
+  /** 当前显示的工作目录列表；第一项为默认目录 */
+  private roots: WorkspaceInfo[] = []
+  /** 当前活动目录标识：新建文稿、搜索与 Agent 默认作用在它上面 */
+  private activeId: string | null = null
+  /** 根路径到稳定标识的映射，切换目录后仍能保持同一 workspaceId */
+  private readonly rootIds = new Map<string, string>()
   private watcher: FSWatcher | null = null
   private changeTimer: NodeJS.Timeout | null = null
-  private pendingReason: WorkspaceChangeEvent['reason'] = 'reset'
+  private pendingEvent: WorkspaceChangeEvent | null = null
   private onChange: ((event: WorkspaceChangeEvent) => void) | null = null
 
-  /** 读取当前工作区；未打开时返回 null。 */
+  /** 读取当前活动工作目录；未打开时返回 null。 */
   getCurrent(): WorkspaceInfo | null {
-    return this.current
+    return this.roots.find((root) => root.workspaceId === this.activeId) ?? null
   }
 
-  /** 获取已打开的工作区；不存在时抛出应用错误。 */
+  /** 读取所有已显示的工作目录。 */
+  listRoots(): WorkspaceInfo[] {
+    return [...this.roots]
+  }
+
+  /** 获取当前活动工作目录；不存在时抛出应用错误。 */
   requireCurrent(): WorkspaceInfo {
-    if (!this.current) throw new AppError('OUT_OF_SCOPE', '尚未打开工作区。')
-    return this.current
+    const current = this.getCurrent()
+    if (!current) throw new AppError('OUT_OF_SCOPE', '尚未打开工作区。')
+    return current
+  }
+
+  /** 按标识取目录；未指定时取当前活动目录。 */
+  requireRoot(workspaceId?: string | null): WorkspaceInfo {
+    if (!workspaceId) return this.requireCurrent()
+    const root = this.roots.find((item) => item.workspaceId === workspaceId)
+    if (!root) throw new AppError('OUT_OF_SCOPE', '目标工作目录已移除，请重新选择。')
+    return root
+  }
+
+  /** 找到包含指定绝对路径的工作目录（取最深的匹配） */
+  findRoot(absPath: string): WorkspaceInfo | null {
+    let matched: WorkspaceInfo | null = null
+    for (const root of this.roots) {
+      if (!isPathInside(root.rootPath, absPath)) continue
+      if (!matched || root.rootPath.length > matched.rootPath.length) matched = root
+    }
+    return matched
   }
 
   /** 注册工作区文件系统事件的监听回调。 */
@@ -106,34 +142,110 @@ export class WorkspaceService {
     this.onChange = listener
   }
 
-  /** 切换到指定工作区根目录并启动文件监听。 */
+  /** 切换到指定工作区根目录：替换全部目录并启动文件监听。 */
   async open(rootPath: string): Promise<WorkspaceInfo> {
+    const info = await this.resolveRootInfo(rootPath)
+    this.roots = [info]
+    this.activeId = info.workspaceId
+    await this.restartWatcher()
+    logger.info('workspace', '打开工作区', { workspaceId: info.workspaceId, roots: this.roots.length })
+    return info
+  }
+
+  /** 追加一个工作目录；已存在时直接返回原目录。 */
+  async addRoot(rootPath: string): Promise<WorkspaceInfo> {
+    const info = await this.resolveRootInfo(rootPath)
+    const existing = this.roots.find((root) => samePath(root.rootPath, info.rootPath))
+    if (existing) return existing
+    // 与已有目录存在包含关系时会出现重复文件，且难以判断文稿归属，直接拒绝
+    const nested = this.roots.find(
+      (root) => isPathInside(root.rootPath, info.rootPath) || isPathInside(info.rootPath, root.rootPath)
+    )
+    if (nested) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `「${info.name}」与已添加的「${nested.name}」存在包含关系，请选择其他文件夹。`
+      )
+    }
+    this.roots = [...this.roots, info]
+    if (!this.activeId) this.activeId = info.workspaceId
+    await this.restartWatcher()
+    logger.info('workspace', '添加工作目录', { workspaceId: info.workspaceId, roots: this.roots.length })
+    return info
+  }
+
+  /** 移除一个工作目录；移除活动目录后自动切到剩余的第一项。 */
+  async removeRoot(workspaceId: string): Promise<WorkspaceInfo[]> {
+    this.roots = this.roots.filter((root) => root.workspaceId !== workspaceId)
+    if (this.activeId === workspaceId) this.activeId = this.roots[0]?.workspaceId ?? null
+    await this.restartWatcher()
+    return this.listRoots()
+  }
+
+  /** 设置当前活动目录，供新建文稿、搜索与 Agent 使用。 */
+  activateRoot(workspaceId: string): WorkspaceInfo | null {
+    const root = this.roots.find((item) => item.workspaceId === workspaceId)
+    if (!root) return null
+    this.activeId = workspaceId
+    return root
+  }
+
+  /** 按绝对路径切换活动目录。 */
+  activateRootPath(rootPath: string): WorkspaceInfo | null {
+    const root = this.roots.find((item) => samePath(item.rootPath, resolve(rootPath)))
+    if (!root) return null
+    this.activeId = root.workspaceId
+    return root
+  }
+
+  /** 用一个新路径替换指定目录（如示例文件区迁移），其余目录保持不变。 */
+  async replaceRoot(oldPath: string, newPath: string): Promise<WorkspaceInfo> {
+    const info = await this.resolveRootInfo(newPath)
+    const index = this.roots.findIndex((root) => samePath(root.rootPath, resolve(oldPath)))
+    this.roots =
+      index >= 0
+        ? this.roots.map((root, position) => (position === index ? info : root))
+        : [...this.roots.filter((root) => !samePath(root.rootPath, info.rootPath)), info]
+    if (!this.activeId) this.activeId = info.workspaceId
+    await this.restartWatcher()
+    return info
+  }
+
+  /** 关闭全部工作目录并停止文件监听。 */
+  async close(): Promise<void> {
+    await this.stopWatcher()
+    this.roots = []
+    this.activeId = null
+  }
+
+  /** 校验目录并把真实路径映射为稳定的 workspaceId。 */
+  private async resolveRootInfo(rootPath: string): Promise<WorkspaceInfo> {
     const resolvedRoot = resolve(rootPath)
     const info = await stat(resolvedRoot).catch(() => null)
     if (!info || !info.isDirectory()) throw new AppError('FILE_NOT_FOUND', '工作区目录不存在。')
     const realRoot = await assertRealPathInside(dirname(resolvedRoot), resolvedRoot)
-    await this.stopWatcher()
-
-    this.current = {
-      workspaceId:
-        this.current && this.current.rootPath === realRoot ? this.current.workspaceId : newId('ws'),
-      rootPath: realRoot,
-      name: basename(realRoot) || realRoot
+    const key = this.rootKey(realRoot)
+    let workspaceId = this.rootIds.get(key)
+    const known = this.roots.find((root) => samePath(root.rootPath, realRoot))
+    if (!workspaceId) {
+      workspaceId = known?.workspaceId ?? newId('ws')
+      this.rootIds.set(key, workspaceId)
     }
-    await this.startWatcher(realRoot)
-    logger.info('workspace', '打开工作区', { workspaceId: this.current.workspaceId })
-    return this.current
+    return { workspaceId, rootPath: realRoot, name: basename(realRoot) || realRoot }
   }
 
-  /** 关闭当前工作区并停止其文件监听。 */
-  async close(): Promise<void> {
+  private rootKey(rootPath: string): string {
+    return process.platform === 'win32' ? rootPath.toLowerCase() : rootPath
+  }
+
+  private async restartWatcher(): Promise<void> {
     await this.stopWatcher()
-    this.current = null
+    if (this.roots.length) await this.startWatcher()
   }
 
-  /** 扫描当前工作区并返回供文件侧栏展示的目录树。 */
-  async tree(): Promise<WorkspaceTree> {
-    const workspace = this.requireCurrent()
+  /** 扫描指定工作目录（默认当前活动目录）并返回供文件侧栏展示的目录树。 */
+  async tree(workspaceId?: string | null): Promise<WorkspaceTree> {
+    const workspace = this.requireRoot(workspaceId)
     let count = 0
     const walk = async (absDir: string, relDir: string, depth: number): Promise<FileNode[]> => {
       if (depth > MAX_TREE_DEPTH || count > MAX_TREE_ENTRIES) return []
@@ -195,9 +307,21 @@ export class WorkspaceService {
     }
   }
 
+  /** 扫描全部工作目录，供文件侧栏按目录分组展示。 */
+  async allTrees(): Promise<{
+    roots: Array<{ workspace: WorkspaceInfo; tree: WorkspaceTree }>
+    activeId: string | null
+  }> {
+    const roots: Array<{ workspace: WorkspaceInfo; tree: WorkspaceTree }> = []
+    for (const root of this.roots) {
+      roots.push({ workspace: root, tree: await this.tree(root.workspaceId) })
+    }
+    return { roots, activeId: this.activeId }
+  }
+
   /** 展平为 Agent 可用的文件清单（仅文本文件） */
-  async listTextFiles(): Promise<Array<{ relativePath: string; name: string; size: number }>> {
-    const tree = await this.tree()
+  async listTextFiles(workspaceId?: string | null): Promise<Array<{ relativePath: string; name: string; size: number }>> {
+    const tree = await this.tree(workspaceId)
     const result: Array<{ relativePath: string; name: string; size: number }> = []
     const walk = (node: FileNode): void => {
       if (node.kind === 'file') {
@@ -213,16 +337,16 @@ export class WorkspaceService {
   }
 
   /** 在工作区路径约束下读取指定文本文件。 */
-  async readText(relativePath: string): Promise<ReadTextResultLite> {
-    const workspace = this.requireCurrent()
-    const abs = await this.resolveExisting(relativePath)
+  async readText(relativePath: string, workspaceId?: string | null): Promise<ReadTextResultLite> {
+    const workspace = this.requireRoot(workspaceId)
+    const abs = await this.resolveExisting(relativePath, workspaceId)
     if (!isPathInside(workspace.rootPath, abs)) throw new AppError('OUT_OF_SCOPE')
     return readTextDocument(abs)
   }
 
-  /** 在当前工作区新建文件并返回规范化的相对路径。 */
-  async createFile(relativePath: string, content = ''): Promise<string> {
-    const workspace = this.requireCurrent()
+  /** 在指定工作目录新建文件并返回规范化的相对路径。 */
+  async createFile(relativePath: string, content = '', workspaceId?: string | null): Promise<string> {
+    const workspace = this.requireRoot(workspaceId)
     const abs = resolveInside(workspace.rootPath, relativePath)
     await assertRealPathInside(workspace.rootPath, dirname(abs))
     if (!TEXT_EXTENSIONS.has(extname(abs).toLowerCase())) {
@@ -241,9 +365,9 @@ export class WorkspaceService {
   }
 
   /** 读取工作区内的图片为 data URL，供文件树与编辑器预览使用 */
-  async imagePreview(relativePath: string): Promise<ImagePreviewData> {
-    const workspace = this.requireCurrent()
-    const abs = await this.resolveExisting(relativePath)
+  async imagePreview(relativePath: string, workspaceId?: string | null): Promise<ImagePreviewData> {
+    const workspace = this.requireRoot(workspaceId)
+    const abs = await this.resolveExisting(relativePath, workspaceId)
     if (!isPathInside(workspace.rootPath, abs)) throw new AppError('OUT_OF_SCOPE', '图片不在工作区内。')
     const mime = IMAGE_MIME[extname(abs).toLowerCase()]
     if (!mime) throw new AppError('INVALID_INPUT', '不是支持的图片格式。')
@@ -259,18 +383,18 @@ export class WorkspaceService {
     }
   }
 
-  /** 在当前工作区创建指定目录。 */
-  async createFolder(relativePath: string): Promise<void> {
-    const workspace = this.requireCurrent()
+  /** 在指定工作目录创建目录。 */
+  async createFolder(relativePath: string, workspaceId?: string | null): Promise<void> {
+    const workspace = this.requireRoot(workspaceId)
     const abs = resolveInside(workspace.rootPath, relativePath)
     await assertRealPathInside(workspace.rootPath, dirname(abs))
     await mkdir(abs, { recursive: true })
   }
 
-  /** 在当前工作区内重命名或移动目标，并返回新的相对路径。 */
-  async rename(from: string, to: string): Promise<FileOperationResult> {
-    const workspace = this.requireCurrent()
-    const absFrom = await this.resolveExisting(from)
+  /** 在指定工作目录内重命名或移动目标，并返回新的相对路径。 */
+  async rename(from: string, to: string, workspaceId?: string | null): Promise<FileOperationResult> {
+    const workspace = this.requireRoot(workspaceId)
+    const absFrom = await this.resolveExisting(from, workspaceId)
     const absTo = resolveInside(workspace.rootPath, to)
     if (await pathExists(absTo)) throw new AppError('FILE_EXISTS', '目标名称已存在。')
     const info = await stat(absFrom)
@@ -293,11 +417,11 @@ export class WorkspaceService {
    * 把文件或目录移动到工作区内的另一个目录下。
    * 拖放排序在文件面板完成，这里只接受“目标目录”，文件名保持不变。
    */
-  async move(from: string, toDir: string): Promise<FileOperationResult> {
-    const workspace = this.requireCurrent()
-    const absFrom = await this.resolveExisting(from)
+  async move(from: string, toDir: string, workspaceId?: string | null): Promise<FileOperationResult> {
+    const workspace = this.requireRoot(workspaceId)
+    const absFrom = await this.resolveExisting(from, workspaceId)
     const dirRel = toDir.replace(/^\/+|\/+$/g, '')
-    const absDir = dirRel ? await this.resolveExisting(dirRel) : workspace.rootPath
+    const absDir = dirRel ? await this.resolveExisting(dirRel, workspaceId) : workspace.rootPath
     const dirInfo = await stat(absDir).catch(() => null)
     if (!dirInfo?.isDirectory()) throw new AppError('INVALID_INPUT', '目标不是目录。')
     if (isPathInside(absFrom, absDir)) {
@@ -328,13 +452,11 @@ export class WorkspaceService {
 
   /**
    * 优先系统回收站；不可用时复制到应用恢复区再删除，绝不静默永久删除。
+   * workspaceId 同时用于选定目标目录与确认它仍然存在。
    */
-  async remove(relativePath: string, expectedWorkspaceId?: string): Promise<FileOperationResult> {
-    const workspace = this.requireCurrent()
-    if (expectedWorkspaceId && expectedWorkspaceId !== workspace.workspaceId) {
-      throw new AppError('OUT_OF_SCOPE', '目标工作区已变化，无法删除文件。')
-    }
-    const abs = await this.resolveExisting(relativePath)
+  async remove(relativePath: string, workspaceId?: string | null): Promise<FileOperationResult> {
+    this.requireRoot(workspaceId)
+    const abs = await this.resolveExisting(relativePath, workspaceId)
     const info = await stat(abs)
     if (info.isDirectory()) {
       return this.removeDirectory(abs, relativePath)
@@ -385,8 +507,12 @@ export class WorkspaceService {
   }
 
   /** 恢复被 move 到恢复区的文件；目标存在则拒绝覆盖 */
-  async restoreFromRecovery(ticket: string, relativePath?: string): Promise<string> {
-    const workspace = this.requireCurrent()
+  async restoreFromRecovery(
+    ticket: string,
+    relativePath?: string,
+    workspaceId?: string | null
+  ): Promise<string> {
+    const workspace = this.requireRoot(workspaceId)
     const dir = join(appPaths().recoveryDir, ticket)
     const metaRaw = await readFile(join(dir, 'meta.json'), 'utf8').catch(() => null)
     if (!metaRaw) throw new AppError('FILE_NOT_FOUND', '恢复记录不存在。')
@@ -399,54 +525,62 @@ export class WorkspaceService {
     return toPosix(relative(workspace.rootPath, abs))
   }
 
-  /** 在当前工作区可搜索文本中查找匹配，返回有上限的行级结果。 */
-  async search(query: string, limit = 40): Promise<WorkspaceSearchHit[]> {
+  /**
+   * 在可搜索文本中查找匹配，返回有上限的行级结果。
+   * 指定 workspaceId 时只搜该目录，否则遍历全部工作目录，命中项带上所属目录。
+   */
+  async search(query: string, limit = 40, workspaceId?: string | null): Promise<WorkspaceSearchHit[]> {
     const trimmed = query.trim()
     if (!trimmed) return []
-    const files = await this.listTextFiles()
+    const targets = workspaceId ? [this.requireRoot(workspaceId)] : this.roots
     const hits: WorkspaceSearchHit[] = []
     const needle = trimmed.toLowerCase()
-    for (const file of files.slice(0, MAX_SEARCH_FILES)) {
+    for (const root of targets) {
       if (hits.length >= limit) break
-      if (file.size > MAX_SEARCH_BYTES) continue
-      const abs = resolveInside(this.requireCurrent().rootPath, file.relativePath)
-      const content = await readFile(abs, 'utf8').catch(() => null)
-      if (!content) continue
-      const lines = content.split(/\r?\n/)
-      for (let i = 0; i < lines.length; i += 1) {
-        const index = lines[i].toLowerCase().indexOf(needle)
-        if (index === -1) continue
-        hits.push({
-          relativePath: file.relativePath,
-          title: file.relativePath.split('/').pop() ?? file.relativePath,
-          line: i + 1,
-          excerpt: lines[i].trim().slice(0, 180)
-        })
+      const files = await this.listTextFiles(root.workspaceId)
+      for (const file of files.slice(0, MAX_SEARCH_FILES)) {
         if (hits.length >= limit) break
+        if (file.size > MAX_SEARCH_BYTES) continue
+        const abs = resolveInside(root.rootPath, file.relativePath)
+        const content = await readFile(abs, 'utf8').catch(() => null)
+        if (!content) continue
+        const lines = content.split(/\r?\n/)
+        for (let i = 0; i < lines.length; i += 1) {
+          const index = lines[i].toLowerCase().indexOf(needle)
+          if (index === -1) continue
+          hits.push({
+            relativePath: file.relativePath,
+            title: file.relativePath.split('/').pop() ?? file.relativePath,
+            line: i + 1,
+            excerpt: lines[i].trim().slice(0, 180),
+            workspaceId: root.workspaceId
+          })
+          if (hits.length >= limit) break
+        }
       }
     }
     return hits
   }
 
   /** 在系统文件管理器中显示工作区内的指定条目。 */
-  async reveal(relativePath: string): Promise<void> {
-    const abs = await this.resolveExisting(relativePath)
+  async reveal(relativePath: string, workspaceId?: string | null): Promise<void> {
+    const abs = await this.resolveExisting(relativePath, workspaceId)
     shell.showItemInFolder(abs)
   }
 
-  /** 用系统文件管理器打开目录本身；空串表示工作区根目录。 */
-  async openFolder(relativePath: string): Promise<void> {
-    const workspace = this.requireCurrent()
-    const abs = relativePath ? await this.resolveExisting(relativePath) : workspace.rootPath
+  /** 用系统文件管理器打开目录本身；空串表示对应工作目录的根目录。 */
+  async openFolder(relativePath: string, workspaceId?: string | null): Promise<void> {
+    const workspace = this.requireRoot(workspaceId)
+    const abs = relativePath ? await this.resolveExisting(relativePath, workspaceId) : workspace.rootPath
     const info = await stat(abs).catch(() => null)
     if (!info?.isDirectory()) throw new AppError('INVALID_INPUT', '目标不是目录。')
     const failure = await shell.openPath(abs)
     if (failure) throw new AppError('FILE_NOT_FOUND', failure)
   }
 
-  /** 将工作区相对路径解析为已存在、仍属于工作区的绝对路径。 */
-  async resolveExisting(relativePath: string): Promise<string> {
-    const workspace = this.requireCurrent()
+  /** 将工作区相对路径解析为已存在、仍属于对应工作目录的绝对路径。 */
+  async resolveExisting(relativePath: string, workspaceId?: string | null): Promise<string> {
+    const workspace = this.requireRoot(workspaceId)
     const abs = resolveInside(workspace.rootPath, relativePath)
     if (!(await pathExists(abs))) throw new AppError('FILE_NOT_FOUND', `找不到文件：${relativePath}`)
     const real = await assertRealPathInside(workspace.rootPath, abs)
@@ -461,8 +595,11 @@ export class WorkspaceService {
     return result?.fingerprint ?? null
   }
 
-  private async startWatcher(root: string): Promise<void> {
-    this.watcher = chokidar.watch(root, {
+  /** 监听全部工作目录；事件按路径归属到对应目录后广播。 */
+  private async startWatcher(): Promise<void> {
+    const roots = this.roots.map((root) => root.rootPath)
+    if (!roots.length) return
+    this.watcher = chokidar.watch(roots, {
       ignored: (path: string) => {
         const name = basename(path)
         return IGNORED_DIRS.has(name) || (name.startsWith('.') && name !== '.github')
@@ -472,19 +609,17 @@ export class WorkspaceService {
       awaitWriteFinish: { stabilityThreshold: 180, pollInterval: 60 }
     })
     const emit = (reason: WorkspaceChangeEvent['reason'], path: string): void => {
-      if (!this.current) return
-      const rel = toPosix(relative(this.current.rootPath, path))
+      const root = this.findRoot(path)
+      if (!root) return
+      const rel = toPosix(relative(root.rootPath, path))
       if (!rel || rel.startsWith('..')) return
-      this.pendingReason = reason
+      this.pendingEvent = { workspaceId: root.workspaceId, reason, relativePath: rel }
       if (this.changeTimer) clearTimeout(this.changeTimer)
       this.changeTimer = setTimeout(() => {
         this.changeTimer = null
-        if (!this.current) return
-        this.onChange?.({
-          workspaceId: this.current.workspaceId,
-          reason: this.pendingReason,
-          relativePath: rel
-        })
+        const event = this.pendingEvent
+        this.pendingEvent = null
+        if (event) this.onChange?.(event)
       }, 280)
     }
     this.watcher.on('add', (path) => emit('add', path))
@@ -493,12 +628,17 @@ export class WorkspaceService {
     this.watcher.on('addDir', (path) => emit('addDir', path))
     this.watcher.on('unlinkDir', (path) => emit('unlinkDir', path))
     this.watcher.on('error', (error) => logger.warn('workspace', '文件监听异常', { message: String(error) }))
-    this.onChange?.({ workspaceId: this.current?.workspaceId ?? '', reason: 'reset', relativePath: '' })
+    this.onChange?.({
+      workspaceId: this.getCurrent()?.workspaceId ?? '',
+      reason: 'reset',
+      relativePath: ''
+    })
   }
 
   private async stopWatcher(): Promise<void> {
     if (this.changeTimer) clearTimeout(this.changeTimer)
     this.changeTimer = null
+    this.pendingEvent = null
     const watcher = this.watcher
     this.watcher = null
     if (watcher) await watcher.close().catch(() => undefined)

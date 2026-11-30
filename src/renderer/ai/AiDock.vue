@@ -4,7 +4,7 @@
  * 面板占据布局空间，不覆盖正文。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { AgentApprovalMode, ReferenceRole } from '@shared/types'
+import type { AgentApprovalMode, AgentTaskScope, ReferenceRole } from '@shared/types'
 import { resolveAgentScope } from '@shared/agentScope'
 import { useAgentStore } from '../stores/agent'
 import { useDocumentsStore } from '../stores/documents'
@@ -13,6 +13,8 @@ import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import { editorApi } from '../lib/editorApi'
 import Icon from '../components/Icon.vue'
+import PickerSelect from '../components/PickerSelect.vue'
+import type { PickerOption } from '../components/picker'
 import AttachmentPreview from './AttachmentPreview.vue'
 
 const agent = useAgentStore()
@@ -161,6 +163,38 @@ const contextTitle = computed(() => documents.activeTab?.snapshot.title ?? '工�
 const hasTask = computed(() => agent.task.status !== 'idle')
 const running = computed(() => agent.task.status === 'running' || agent.task.status === 'waiting_input')
 const providerReady = computed(() => Boolean(agent.selectedProvider))
+
+/** AI 作用范围：与「切换模型」同款弹层，副标题说明每种范围会用到什么 */
+const scopeOptions = computed<Array<PickerOption<AgentTaskScope | 'auto'>>>(() => [
+  {
+    value: 'auto',
+    label: automaticScope.value === 'workspace' ? '工作区（自动）' : '仅此文档（自动）',
+    description: '按当前任务自动选择上下文范围',
+    icon: 'wand'
+  },
+  {
+    value: 'document',
+    label: '仅此文档',
+    description: '只使用当前打开的文稿',
+    icon: 'file'
+  },
+  {
+    value: 'selection',
+    label: '选中部分',
+    description: hasSelection.value ? '只处理选中的文字' : '先在正文中选中一段文字',
+    icon: 'text-cursor',
+    disabled: !hasSelection.value,
+    disabledHint: '当前没有选中文字'
+  },
+  {
+    value: 'workspace',
+    label: '工作区',
+    description: workspace.info ? '检索当前工作目录中的文稿' : '需要先打开一个工作目录',
+    icon: 'folder',
+    disabled: !workspace.info,
+    disabledHint: '尚未打开工作目录'
+  }
+])
 
 const roleOptions: Array<{ value: ReferenceRole; label: string; icon: string }> = [
   { value: 'facts', label: '事实依据', icon: 'file' },
@@ -487,13 +521,17 @@ watch(() => agent.history[0]?.task.taskId, async () => {
         <span class="ai-label"><Icon name="sparkles" :size="14" />写作助手</span>
         <span class="context-chip">
           <Icon name="file" :size="11" />
-          <span>{{ contextTitle }}</span>
-          <select v-model="agent.scope" aria-label="AI 作用范围">
-            <option value="auto">{{ automaticScope === 'workspace' ? '工作区（自动）' : '仅此文档（自动）' }}</option>
-            <option value="document">仅此文档</option>
-            <option value="selection" :disabled="!hasSelection">选中部分</option>
-            <option value="workspace" :disabled="!workspace.info">工作区</option>
-          </select>
+          <span class="context-title">{{ contextTitle }}</span>
+          <PickerSelect
+            id="agent-scope"
+            v-model="agent.scope"
+            variant="inline"
+            placement="top"
+            align="end"
+            heading="AI 作用范围"
+            aria-label="AI 作用范围"
+            :options="scopeOptions"
+          />
         </span>
         <span class="ai-privacy"><Icon name="shield" :size="11" />内容由你掌控</span>
       </div>

@@ -529,6 +529,17 @@
   white-space: nowrap;
 }
 
+/* 工作目录数量：提示这里有多个根目录 */
+.folder-row .folder-count {
+  margin-left: 6px;
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  vertical-align: 1px;
+}
+
 .folder-row button {
   margin-left: auto;
 }
@@ -740,6 +751,123 @@
   font-size: 11px;
 }
 
+/* 工作目录分组标题：每个拖入/打开的目录各占一组 */
+.tree-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 7px 6px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  position: relative;
+  cursor: pointer;
+}
+
+.tree-actions + .tree-root {
+  margin-top: 0;
+}
+
+.tree-root:hover {
+  background: var(--hover);
+}
+
+.tree-root.is-current {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.tree-root .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.tree-root svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* 当前工作目录标记：新建文稿、搜索与 AI 默认作用在它上面 */
+.tree-root .root-badge {
+  flex: none;
+  font-size: 9px;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.tree-root .row-actions {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.tree-root:hover .row-actions,
+.tree-root:focus-within .row-actions {
+  visibility: visible;
+  opacity: 1;
+}
+
+.tree-root .row-actions button {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.tree-root .row-actions svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 拖入外部文件夹时的提示 */
+.files-section.external-drop {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 8px;
+}
+
+.sidebar-drop-hint {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 6px 2px 8px;
+  padding: 12px 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--page));
+  color: var(--text);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.sidebar-drop-hint span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sidebar-drop-hint small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.sidebar-drop-hint svg {
+  flex: none;
+  color: var(--accent);
+}
+
 .tree-row {
   display: flex;
   align-items: center;
@@ -762,21 +890,85 @@
   color: color-mix(in srgb, var(--accent) 80%, var(--text));
 }
 
-/* 拖动移动：源条目淡化，可接收的目录/根目录高亮 */
-.tree-row.drag-source {
+/* 拖动移动：源条目淡化，目标目录与落点行分别提示 */
+.tree-row.drag-source,
+.tree-root.drag-source {
   opacity: 0.4;
 }
 
-.tree-row.drop-into {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line));
+.tree-row.drop-into,
+.tree-root.drop-into {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  /* 用虚线框区分「拖放目标」与「当前打开的文稿」的实心底色 */
+  outline: 1px dashed color-mix(in srgb, var(--accent) 70%, var(--line));
+  outline-offset: -1px;
   color: var(--text);
 }
 
-.tree.drop-root {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  border-radius: 7px;
+/* 停在文件行：提示会进入该行所在目录 */
+.tree-row.drop-hover,
+.tree-root.drop-hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 38%, var(--line));
+  outline-offset: -1px;
+}
+
+/* 最外层落点只出现在列表顶部（工具条）与底部空白处，避免误丢到根目录 */
+.tree-actions {
+  position: relative;
+}
+
+.tree-actions.is-dragging > button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tree-actions.is-dragging::after {
+  content: '移到最外层';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px dashed color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 6px;
+}
+
+.tree-actions.drop-root::after {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tree-drop-end {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.tree-drop-end > span {
+  display: none;
+}
+
+.tree-drop-end.is-dragging {
+  height: 34px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
+.tree-drop-end.is-dragging > span {
+  display: block;
+}
+
+.tree-drop-end.drop-root {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
 }
 
 .tree-row svg {
@@ -1514,22 +1706,24 @@ body.split-resizing .cm-content {
   color: var(--soft);
   max-width: 260px;
   white-space: nowrap;
-  overflow: hidden;
 }
 
-.context-chip svg {
+/* 只约束 chip 自身的文件图标，避免压到弹层里的选项图标 */
+.context-chip > svg {
   width: 11px;
   height: 11px;
 }
 
-.context-chip select {
-  appearance: none;
-  border: 0;
-  background: none;
-  font-size: 9px;
-  color: inherit;
-  cursor: pointer;
-  max-width: 120px;
+/* 标题可截断，作用范围触发器保持完整以便点开弹层 */
+.context-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-chip .picker-select {
+  flex-shrink: 0;
 }
 
 .context-count {
