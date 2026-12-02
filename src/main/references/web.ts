@@ -14,6 +14,8 @@ const TIMEOUT_MS = 12_000
 
 /** 保存网页正文提取结果及取回时的内容类型和最终地址。 */
 export interface FetchedPage {
+  /** 用户或工具最初请求的地址。 */
+  requestedUrl: string
   /** 完成跳转后实际读取的网页 URL。 */
   finalUrl: string
   /** 供标签、列表或审阅界面显示的标题。 */
@@ -51,7 +53,8 @@ export function isBlockedAddress(address: string): boolean {
   return true
 }
 
-async function assertPublicHost(url: URL): Promise<void> {
+/** 校验目标地址解析结果，拒绝本机、内网与云元数据目标 */
+export async function assertPublicHost(url: URL): Promise<void> {
   if (!['http:', 'https:'].includes(url.protocol)) {
     throw new AppError('SOURCE_UNREADABLE', '只支持 http/https 链接。')
   }
@@ -130,7 +133,7 @@ export function extractHtml(html: string): { title: string; text: string } {
  * 使用连接层 DNS 校验，防止“先解析公网、连接时再解析到内网”的 DNS rebinding。
  * 校验失败直接拒绝连接，而不是只检查一次域名。
  */
-function createPinnedDispatcher(): Agent {
+export function createPinnedDispatcher(): Agent {
   return new Agent({
     connect: {
       lookup: (hostname, options, callback) => {
@@ -157,7 +160,8 @@ function createPinnedDispatcher(): Agent {
 
 /** 按网页抓取策略取回页面，并返回可供材料索引的正文及元数据。 */
 export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
-  let current = rawUrl.trim()
+  const requestedUrl = rawUrl.trim()
+  let current = requestedUrl
   if (!/^https?:\/\//i.test(current)) {
     throw new AppError('SOURCE_UNREADABLE', '链接需要以 http:// 或 https:// 开头。')
   }
@@ -211,6 +215,7 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
         throw new AppError('SOURCE_UNREADABLE', '未能从页面提取正文（可能需要登录或为动态渲染页面）。')
       }
       return {
+        requestedUrl,
         finalUrl: url.toString(),
         title: extracted.title,
         text: extracted.text,

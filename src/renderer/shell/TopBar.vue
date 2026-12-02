@@ -146,6 +146,7 @@ const viewMenu = computed<MenuEntry[]>(() => [
   { separator: true },
   { label: '外观与文稿主题…', action: () => (ui.modal = 'appearance') },
   { label: '模型服务…', action: () => (ui.modal = 'providers') },
+  { label: '联网与搜索…', action: () => (ui.modal = 'web') },
   { label: '导出设置…', action: () => (ui.modal = 'appearance') }
 ])
 

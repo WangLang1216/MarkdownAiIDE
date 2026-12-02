@@ -38,6 +38,8 @@ import type { PredictionService } from '../prediction/service'
 import type { ThemeService } from '../themes/service'
 import type { ExportService } from '../exports/service'
 import type { MediaService } from '../media'
+import type { WebService } from '../agent/web'
+import { WEB_SECRET_REF } from '../agent/web'
 import { logger } from '../utils/logger'
 
 /** 为 IPC 注册注入当前主窗口、主进程服务及生命周期回调。 */
@@ -63,6 +65,8 @@ export interface IpcContext {
   exports: ExportService
   /** 文稿图片解析和导出资源服务。 */
   media: MediaService
+  /** 联网检索与网页抓取服务。 */
+  web: WebService
   /** 关闭窗口与托盘：由主进程注入，避免 IPC 层直接持有窗口生命周期状态 */
   lifecycle: {
     resolveClose(action: 'tray' | 'quit', remember: boolean): Promise<void>
@@ -539,6 +543,24 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.providers.setDefault, async (providerId) =>
     context.providers.setDefault(asString(providerId, '配置 ID'))
   )
+
+  /* -------------------------------- web ------------------------------- */
+
+  handle(IPC.web.status, async () => context.web.status())
+  handle(IPC.web.saveSecret, async (secret) => {
+    const value = asString(secret, '搜索密钥').trim()
+    if (!value) throw new AppError('INVALID_INPUT', '搜索密钥不能为空。')
+    await context.secrets.set(WEB_SECRET_REF, value)
+    return context.web.status()
+  })
+  handle(IPC.web.clearSecret, async () => {
+    await context.secrets.delete(WEB_SECRET_REF)
+    return context.web.status()
+  })
+  handle(IPC.web.test, async (query) => {
+    const keyword = asString(query, '检索关键词').trim() || '今天的科技新闻'
+    return context.web.search(keyword, { limit: 3 })
+  })
 
   /* ------------------------------- agent ------------------------------ */
 

@@ -27,7 +27,7 @@ import { newId, sha256 } from '../utils/fs'
 import { logger } from '../utils/logger'
 import type { ProviderService } from '../providers/service'
 import type { ProviderMessage, ProviderToolCall } from '../providers/types'
-import { AGENT_TOOLS, AgentTools, type ToolContext, type ToolOutcome } from './tools'
+import { AgentTools, agentToolsFor, type ToolContext, type ToolOutcome } from './tools'
 import { buildSystemPrompt } from './prompts'
 import type { DocumentService } from '../documents/service'
 import type { WorkspaceService } from '../workspace/service'
@@ -36,6 +36,7 @@ import type { ReferenceService, ContextBundle } from '../references/service'
 import type { MediaService } from '../media'
 import type { AttachmentService } from '../attachments/service'
 import type { SettingsStore } from '../settings/store'
+import type { WebService } from './web'
 
 const MAX_TASKS = 20
 const CLARIFICATION_TIMEOUT_MS = 10 * 60 * 1000
@@ -70,6 +71,7 @@ interface Deps {
   media: MediaService
   settings: SettingsStore
   tools: AgentTools
+  web: WebService
 }
 
 const TOOL_TITLES: Record<string, string> = {
@@ -83,7 +85,10 @@ const TOOL_TITLES: Record<string, string> = {
   request_clarification: '等待澄清',
   propose_changes: '准备修改建议',
   list_task_sources: '查看参考材料',
-  read_source_chunk: '读取参考片段'
+  read_source_chunk: '读取参考片段',
+  web_search: '联网检索',
+  fetch_url: '抓取网页正文',
+  browse_page: '浏览器渲染页面'
 }
 
 /** 组织显式 Agent 任务的上下文准备、模型轮次、工具调用、澄清与状态事件。 */
@@ -310,6 +315,9 @@ export class AgentController {
     const settings = this.deps.settings.get()
     const visionAvailable = provider.capabilities.vision
     const toolCalling = provider.capabilities.toolCalling
+    const webStatus = this.deps.web.status()
+    const webEnabled = webStatus.ready
+    const browserEnabled = webEnabled && webStatus.allowBrowser
     const outline = activeDocument ? parseSections(activeDocument.text) : []
     const selection =
       input.selection && activeDocument
@@ -345,6 +353,10 @@ export class AgentController {
       visionAvailable,
       documentImageCount,
       toolCalling,
+      webAvailable: webEnabled,
+      webConfigured: webStatus.enabled,
+      webFetchAvailable: webEnabled && webStatus.allowFetch,
+      browserAvailable: browserEnabled,
       sources: citationBundle,
       approvalMode: record.approvalMode,
       mode: input.mode,
@@ -377,7 +389,9 @@ export class AgentController {
       attachmentIds: attachments.map((item) => item.attachmentId),
       sourceIds,
       allowedDocumentIds: new Set(activeDocument ? [activeDocument.documentId] : []),
-      citationBundle
+      citationBundle,
+      citationQuery: input.prompt,
+      webCallBudget: webEnabled ? settings.web.maxCallsPerTask : 0
     }
 
     let consecutiveToolErrors = 0
@@ -400,9 +414,7 @@ export class AgentController {
               model: provider.model,
               messages,
               tools: toolCalling
-                ? input.mode === 'ask'
-                  ? AGENT_TOOLS.filter((tool) => tool.name !== 'propose_changes')
-                  : AGENT_TOOLS
+                ? agentToolsFor({ mode: input.mode, webEnabled, browserEnabled })
                 : [],
               temperature: settings.agent.temperature,
               maxOutputTokens: 4096,

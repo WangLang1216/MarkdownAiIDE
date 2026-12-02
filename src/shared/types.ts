@@ -738,6 +738,73 @@ export type AgentApprovalMode = 'ask' | 'assisted' | 'full_access'
 /** 定义文稿可用的字体选项。 */
 export type DocFontFamily = 'sans' | 'serif' | 'mono' | 'yahei' | 'simsun' | 'kaiti' | 'simhei' | 'fangsong'
 
+/** 指定联网检索使用的搜索服务。 */
+export type WebSearchProvider = 'tavily' | 'bocha' | 'searxng' | 'yuanbao'
+
+/** 检索结果的时间范围过滤，语义与各搜索服务的时间窗口一致。 */
+export type WebFreshness = 'any' | 'day' | 'week' | 'month' | 'year'
+
+/** 描述一条归一化后的检索结果。 */
+export interface WebSearchHit {
+  /** 结果标题，可直接作为引用名称。 */
+  title: string
+  /** 结果原文链接，用于抓取正文或在文稿中生成外链。 */
+  url: string
+  /** 搜索服务返回的摘要，未提供时为空字符串。 */
+  snippet: string
+  /** 发布时间；服务未返回时为 null。 */
+  publishedAt: string | null
+}
+
+/** 描述一次联网检索的归一化输出。 */
+export interface WebSearchResponse {
+  /** 实际使用的搜索服务。 */
+  provider: WebSearchProvider
+  /** 本次检索的原始关键词。 */
+  query: string
+  /** 按相关度排序的结果列表。 */
+  results: WebSearchHit[]
+  /** 搜索服务给出的直接答案；多数服务不提供，此时为 null。 */
+  answer: string | null
+  /** 本次检索耗时，单位为毫秒。 */
+  elapsedMs: number
+}
+
+/** 控制 Agent 是否可主动检索与抓取公网内容。 */
+export interface WebSettings {  /** 总开关：关闭时模型完全看不到联网工具。 */
+  enabled: boolean
+  /** 检索使用的搜索服务。 */
+  provider: WebSearchProvider
+  /** 自建 SearXNG 的实例地址；其余服务留空使用官方地址。 */
+  endpoint: string
+  /** 单次检索返回的结果条数。 */
+  maxResults: number
+  /** 是否允许抓取整页正文，关闭后只保留搜索摘要。 */
+  allowFetch: boolean
+  /** 是否允许用无头浏览器渲染页面，用于需要脚本执行的站点。 */
+  allowBrowser: boolean
+  /** 单个任务允许的联网调用次数上限，避免工具循环失控。 */
+  maxCallsPerTask: number
+}
+
+/** 描述联网能力的当前可用状态，供设置界面判断是否需要提示补全配置。 */
+export interface WebStatusView {
+  /** 用户是否打开了总开关。 */
+  enabled: boolean
+  /** 当前选择的搜索服务。 */
+  provider: WebSearchProvider
+  /** 是否已保存搜索密钥；SearXNG 不需要密钥，恒为 false。 */
+  hasSecret: boolean
+  /** 实际会请求的地址。 */
+  endpoint: string
+  /** 是否允许抓取整页正文。 */
+  allowFetch: boolean
+  /** 是否允许浏览器渲染。 */
+  allowBrowser: boolean
+  /** 配置完整且开关打开，Agent 才会拿到联网工具。 */
+  ready: boolean
+}
+
 /** 定义可持久化的应用设置结构及最近使用状态。 */
 export interface AppSettings {
   /** 用于识别所存设置结构的版本号。 */
@@ -775,6 +842,8 @@ export interface AppSettings {
     /** 提供给模型用于控制生成随机性的采样参数。 */
     temperature: number
   }
+  /** 联网检索与网页抓取设置。 */
+  web: WebSettings
   /** 续写预测的启用、调度、频控和生成长度设置。 */
   prediction: {
     enabled: boolean
@@ -838,6 +907,8 @@ export type PartialSettings = {
   editor?: Partial<AppSettings['editor']>
   /** 仅提交需要更新的显式任务的轮次、采样及自动应用偏好字段。 */
   agent?: Partial<AppSettings['agent']>
+  /** 仅提交需要更新的联网检索与网页抓取设置字段。 */
+  web?: Partial<AppSettings['web']>
   /** 仅提交需要更新的续写预测的启用、调度、频控和生成长度设置字段。 */
   prediction?: Partial<AppSettings['prediction']>
   /** 仅提交需要更新的导出的主题、来源和 PDF 打印默认值字段。 */

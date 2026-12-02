@@ -115,6 +115,12 @@ const api: DesktopAPI = {
     test: (providerId) => invoke(IPC.providers.test, providerId),
     setDefault: (providerId) => invoke(IPC.providers.setDefault, providerId)
   },
+  web: {
+    status: () => invoke(IPC.web.status),
+    saveSecret: (secret) => invoke(IPC.web.saveSecret, secret),
+    clearSecret: () => invoke(IPC.web.clearSecret),
+    test: (query) => invoke(IPC.web.test, query)
+  },
   agent: {
     start: (input) => invoke(IPC.agent.start, input),
     cancel: (taskId) => invoke(IPC.agent.cancel, taskId),

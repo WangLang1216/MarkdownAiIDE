@@ -500,24 +500,28 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
           <Icon name="redo" :size="15" />
         </button>
       </div>
-      <button
-        class="lock-toggle"
-        :class="{ active: ui.locked }"
-        :aria-pressed="ui.locked"
-        :title="ui.locked ? '页面已锁定，点击解锁' : '锁定页面：只读，点击内容不再回到源码'"
-        @click="toggleLock"
-      >
-        <Icon :name="ui.locked ? 'lock' : 'unlock'" :size="12" />{{ ui.locked ? '已锁定' : '锁定' }}
-      </button>
-      <div class="save-area">
-        <template v-if="documents.activeTab?.saveState === 'conflict'">
-          <button class="conflict-btn" @click="resolve('reload')">重新载入</button>
-          <button class="conflict-btn" @click="resolve('overwrite')">覆盖</button>
-          <button class="conflict-btn" @click="resolve('saveAs')">另存为</button>
-        </template>
-        <span v-else class="saved" :class="{ dirty: documents.activeTab?.snapshot.dirty }">
-          <Icon :name="documents.activeTab?.snapshot.dirty ? 'pen' : 'check'" :size="12" />{{ saveText }}
-        </span>
+      <div class="formatbar-tail">
+        <button
+          class="lock-toggle"
+          :class="{ active: ui.locked }"
+          :aria-pressed="ui.locked"
+          :title="ui.locked ? '页面已锁定，点击解锁' : '锁定页面：只读，点击内容不再回到源码'"
+          @click="toggleLock"
+        >
+          <Icon :name="ui.locked ? 'lock' : 'unlock'" :size="12" />{{ ui.locked ? '已锁定' : '锁定' }}
+        </button>
+        <div class="save-area">
+          <template v-if="documents.activeTab?.saveState === 'conflict'">
+            <button class="conflict-btn" @click="resolve('reload')">重新载入</button>
+            <button class="conflict-btn" @click="resolve('overwrite')">覆盖</button>
+            <button class="conflict-btn" @click="resolve('saveAs')">另存为</button>
+          </template>
+          <span v-else class="saved" :class="{ dirty: documents.activeTab?.snapshot.dirty }">
+            <Icon :name="documents.activeTab?.snapshot.dirty ? 'pen' : 'check'" :size="12" />{{
+              saveText
+            }}
+          </span>
+        </div>
       </div>
     </div>
 

@@ -429,6 +429,34 @@ function addWidget(context: InlineContext, from: number, to: number, widget: Wid
   context.ranges.push(Decoration.replace({ widget }).range(context.lineFrom + from, context.lineFrom + to))
 }
 
+/**
+ * 成对定界符的行内样式（粗体、斜体、删除线、高亮、上下标、下划线）。
+ * 「阴影判定 + 遮蔽 + 定界符隐藏」只在这里写一份，新增一类语法只加一条调用。
+ *
+ * 判定只看定界符本身：强调语法允许嵌行内代码/公式（**不传 `start_date` 时返回全部**），
+ * 若按整段求交，内层代码会把整条粗体顶掉，只剩裸露的 ** 与不加粗的文字。
+ * 反引号里的 ** 依然安全——它的定界符本身就落在 code 的遮蔽区间内。
+ */
+function pairedSpan(
+  context: InlineContext,
+  masked: Array<[number, number]>,
+  text: string,
+  pattern: RegExp,
+  className: string,
+  open: number,
+  close: number = open
+): void {
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    if (overlaps(masked, start, start + open) || overlaps(masked, end - close, end)) continue
+    masked.push([start, end])
+    addMark(context, start + open, end - close, className)
+    addHide(context, start, start + open)
+    addHide(context, end - close, end)
+  }
+}
+
 /** 行内语法：代码、公式、图片、链接、粗体、斜体、删除线 */
 function inlineDecorations(text: string, context: InlineContext): void {
   const masked: Array<[number, number]> = []
@@ -514,57 +542,12 @@ function inlineDecorations(text: string, context: InlineContext): void {
     addMark(context, start, end, 'cm-md-link', { 'data-href': href })
   }
 
-  for (const pattern of [/\*\*([^*\n]+)\*\*/g, /__([^_\n]+)__/g]) {
-    for (const match of text.matchAll(pattern)) {
-      const start = match.index ?? 0
-      const end = start + match[0].length
-      if (overlaps(masked, start, end)) continue
-      masked.push([start, end])
-      addMark(context, start + 2, end - 2, 'cm-md-strong')
-      addHide(context, start, start + 2)
-      addHide(context, end - 2, end)
-    }
-  }
-
-  for (const match of text.matchAll(/~~([^~\n]+)~~/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (overlaps(masked, start, end)) continue
-    masked.push([start, end])
-    addMark(context, start + 2, end - 2, 'cm-md-strike')
-    addHide(context, start, start + 2)
-    addHide(context, end - 2, end)
-  }
-
-  for (const match of text.matchAll(/==([^=\n]+)==/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (overlaps(masked, start, end)) continue
-    masked.push([start, end])
-    addMark(context, start + 2, end - 2, 'cm-md-mark')
-    addHide(context, start, start + 2)
-    addHide(context, end - 2, end)
-  }
-
-  for (const match of text.matchAll(/(?<![\\^])\^([^\^\n\s]+)\^/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (overlaps(masked, start, end)) continue
-    masked.push([start, end])
-    addMark(context, start + 1, end - 1, 'cm-md-sup')
-    addHide(context, start, start + 1)
-    addHide(context, end - 1, end)
-  }
-
-  for (const match of text.matchAll(/(?<!~)~([^~\n\s]+)~(?!~)/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (overlaps(masked, start, end)) continue
-    masked.push([start, end])
-    addMark(context, start + 1, end - 1, 'cm-md-sub')
-    addHide(context, start, start + 1)
-    addHide(context, end - 1, end)
-  }
+  pairedSpan(context, masked, text, /\*\*([^*\n]+)\*\*/g, 'cm-md-strong', 2)
+  pairedSpan(context, masked, text, /__([^_\n]+)__/g, 'cm-md-strong', 2)
+  pairedSpan(context, masked, text, /~~([^~\n]+)~~/g, 'cm-md-strike', 2)
+  pairedSpan(context, masked, text, /==([^=\n]+)==/g, 'cm-md-mark', 2)
+  pairedSpan(context, masked, text, /(?<![\\^])\^([^\^\n\s]+)\^/g, 'cm-md-sup', 1)
+  pairedSpan(context, masked, text, /(?<!~)~([^~\n\s]+)~(?!~)/g, 'cm-md-sub', 1)
 
   if (context.hideMarkers) {
     for (const match of text.matchAll(/:([a-z0-9_+-]+):/g)) {
@@ -578,25 +561,8 @@ function inlineDecorations(text: string, context: InlineContext): void {
     }
   }
 
-  for (const match of text.matchAll(/<u>([^<\n]+)<\/u>/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (overlaps(masked, start, end)) continue
-    masked.push([start, end])
-    addMark(context, start + 3, end - 4, 'cm-md-underline')
-    addHide(context, start, start + 3)
-    addHide(context, end - 4, end)
-  }
-
-  for (const match of text.matchAll(/(?<![*\w])\*([^*\n]+)\*(?![*])/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (overlaps(masked, start, end)) continue
-    masked.push([start, end])
-    addMark(context, start + 1, end - 1, 'cm-md-em')
-    addHide(context, start, start + 1)
-    addHide(context, end - 1, end)
-  }
+  pairedSpan(context, masked, text, /<u>([^<\n]+)<\/u>/g, 'cm-md-underline', 3, 4)
+  pairedSpan(context, masked, text, /(?<![*\w])\*([^*\n]+)\*(?![*])/g, 'cm-md-em', 1)
 }
 
 function splitRow(line: string): string[] {

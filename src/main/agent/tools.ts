@@ -4,7 +4,7 @@
  */
 
 import type { ProviderToolDefinition } from '../providers/types'
-import type { ChangeOperation, SourceChunk } from '@shared/types'
+import type { ChangeOperation, SourceChunk, WebFreshness } from '@shared/types'
 import { AppError, messageOf } from '@shared/errors'
 import { parseOutline, parseSections, countText, toPlainExcerpt } from '@shared/markdown/outline'
 import type { DocumentService } from '../documents/service'
@@ -12,8 +12,17 @@ import type { WorkspaceService } from '../workspace/service'
 import type { ChangeService } from '../changes/service'
 import { planOperation } from '../changes/engine'
 import type { ReferenceService, ContextBundle } from '../references/service'
+import type { FetchedPage } from '../references/web'
+import type { WebService } from './web'
+import type { BrowserService } from './browser'
 
 const MAX_TOOL_RESULT = 24_000
+
+/** 需要用户开启联网后才会暴露给模型的工具名。 */
+export const WEB_TOOL_NAMES = new Set(['web_search', 'fetch_url', 'browse_page'])
+
+/** 单个网页正文返回给模型的最大字符数，超出部分留在参考材料里按需读取。 */
+const MAX_PAGE_CHARS = 8_000
 
 const cellSchema = {
   type: 'object',
@@ -238,8 +247,69 @@ export const AGENT_TOOLS: ProviderToolDefinition[] = [
       required: ['chunkId'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'web_search',
+    description:
+      '联网搜索公开网页，返回标题、链接与摘要。用于获取时效信息、外部事实或背景资料；日期敏感的问题先搜再答。摘要不足以支撑结论时，再对具体链接调用 fetch_url。',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '检索关键词；保留用户原文中的实体与时间限定' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, description: '返回条数，默认沿用设置' },
+        freshness: {
+          type: 'string',
+          enum: ['any', 'day', 'week', 'month', 'year'],
+          description: '只看最近一段时间的结果'
+        }
+      },
+      required: ['query'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'fetch_url',
+    description:
+      '抓取一个公开网页的正文，并登记为本任务参考材料，返回可用作脚注的引用标签（如 S3）。登录页、需要脚本渲染的页面会失败；不要用它抓取本机或内网地址。',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'http/https 公网地址' },
+        maxChars: { type: 'integer', minimum: 1000, maximum: 12000, description: '返回给模型的正文长度上限' }
+      },
+      required: ['url'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'browse_page',
+    description:
+      '用隐藏浏览器真实打开页面后再提取正文，适用于需要脚本渲染或懒加载的站点。耗时远高于 fetch_url；只在 fetch_url 失败、或返回的正文明显缺失时升级使用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'http/https 公网地址' },
+        maxChars: { type: 'integer', minimum: 1000, maximum: 12000, description: '返回给模型的正文长度上限' }
+      },
+      required: ['url'],
+      additionalProperties: false
+    }
   }
 ]
+
+/** 按任务模式与联网开关裁剪工具清单，避免模型看到当前不可用的能力。 */
+export function agentToolsFor(options: {
+  mode: 'edit' | 'ask'
+  webEnabled: boolean
+  browserEnabled?: boolean
+}): ProviderToolDefinition[] {
+  return AGENT_TOOLS.filter((tool) => {
+    if (options.mode === 'ask' && tool.name === 'propose_changes') return false
+    if (!options.webEnabled && WEB_TOOL_NAMES.has(tool.name)) return false
+    if (tool.name === 'browse_page' && options.browserEnabled !== true) return false
+    return true
+  })
+}
 
 /** 限定单个任务的文稿、附件、来源及允许访问的文稿集合。 */
 export interface ToolContext {
@@ -261,6 +331,10 @@ export interface ToolContext {
   allowedDocumentIds: Set<string>
   /** 为提案生成证据引用所使用的已选来源上下文。 */
   citationBundle: ContextBundle
+  /** 任务原始诉求，用于新增参考材料时重建同样的片段排序。 */
+  citationQuery: string
+  /** 本任务剩余的联网调用次数。 */
+  webCallBudget: number
 }
 
 /** 统一返回工具执行结果、简述、变更提案或澄清请求。 */
@@ -282,6 +356,8 @@ interface Deps {
   workspace: WorkspaceService
   changes: ChangeService
   references: ReferenceService
+  web: WebService
+  browser: BrowserService
 }
 
 function clip(value: unknown): unknown {
@@ -334,6 +410,12 @@ export class AgentTools {
           return this.listSources(context)
         case 'read_source_chunk':
           return this.readSourceChunk(String(rawArgs.chunkId ?? ''), context)
+        case 'web_search':
+          return await this.webSearch(rawArgs, context)
+        case 'fetch_url':
+          return await this.fetchUrl(rawArgs, context)
+        case 'browse_page':
+          return await this.browsePage(rawArgs, context)
         default:
           return { ok: false, summary: `未知工具 ${name}`, result: { error: `未知工具：${name}` } }
       }
@@ -665,6 +747,99 @@ export class AgentTools {
       }
     }
     throw new AppError('CITATION_INVALID', '片段不存在或不在本任务授权范围内。')
+  }
+
+  /** 扣减本任务的联网预算，防止模型反复检索拖垮任务。 */
+  private spendWebCall(context: ToolContext): void {
+    if (context.webCallBudget <= 0) {
+      throw new AppError('OUT_OF_SCOPE', '本任务没有可用的联网调用：可能未开启联网，或次数已用完。')
+    }
+    context.webCallBudget -= 1
+  }
+
+  private async webSearch(raw: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome> {
+    const query = String(raw.query ?? '').trim()
+    if (!query) throw new AppError('INVALID_INPUT', '搜索关键词不能为空。')
+    const freshness = ['day', 'week', 'month', 'year'].includes(String(raw.freshness))
+      ? (String(raw.freshness) as WebFreshness)
+      : 'any'
+    const requestedLimit = Number(raw.limit)
+    this.spendWebCall(context)
+    const response = await this.deps.web.search(query, {
+      freshness,
+      ...(Number.isFinite(requestedLimit) ? { limit: requestedLimit } : {})
+    })
+    return {
+      ok: true,
+      summary: `检索「${query}」得到 ${response.results.length} 条结果`,
+      result: clip({
+        query: response.query,
+        provider: response.provider,
+        elapsedMs: response.elapsedMs,
+        results: response.results.map((hit, index) => ({
+          index: index + 1,
+          title: hit.title,
+          url: hit.url,
+          snippet: hit.snippet,
+          publishedAt: hit.publishedAt
+        })),
+        note: '摘要只够判断相关性；需要具体数据或原文表述时，对目标链接调用 fetch_url。'
+      })
+    }
+  }
+
+  private async fetchUrl(raw: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome> {
+    const url = String(raw.url ?? '').trim()
+    if (!url) throw new AppError('INVALID_INPUT', '缺少 url。')
+    this.spendWebCall(context)
+    const page = await this.deps.web.fetch(url)
+    return this.registerPage(page, raw, context, '抓取')
+  }
+
+  private async browsePage(raw: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome> {
+    const url = String(raw.url ?? '').trim()
+    if (!url) throw new AppError('INVALID_INPUT', '缺少 url。')
+    this.spendWebCall(context)
+    const page = await this.deps.browser.render(url)
+    return this.registerPage(page, raw, context, '渲染')
+  }
+
+  /**
+   * 把取回的网页登记为本任务参考材料，并分配脚注标签。
+   * fetch_url 与 browse_page 共用这段逻辑，避免两条路径的引用行为不一致。
+   */
+  private async registerPage(
+    page: FetchedPage,
+    raw: Record<string, unknown>,
+    context: ToolContext,
+    verb: string
+  ): Promise<ToolOutcome> {
+    const requestedChars = Number(raw.maxChars)
+    const maxChars = Number.isFinite(requestedChars)
+      ? Math.max(1000, Math.min(requestedChars, 12_000))
+      : MAX_PAGE_CHARS
+    const asset = await this.deps.references.addPage(page, ['facts'], page.title)
+    if (!context.sourceIds.includes(asset.sourceId)) context.sourceIds.push(asset.sourceId)
+    context.citationBundle = this.deps.references.buildContext(context.sourceIds, context.citationQuery)
+    const label =
+      context.citationBundle.includedSources.find((item) => item.sourceId === asset.sourceId)?.label ?? null
+    const text = page.text.length > maxChars ? `${page.text.slice(0, maxChars)}\n…（正文过长，已截断）` : page.text
+    return {
+      ok: true,
+      summary: `${verb}《${asset.title}》${label ? `，引用标签 ${label}` : ''}`,
+      result: clip({
+        title: asset.title,
+        url: page.finalUrl,
+        sourceId: asset.sourceId,
+        label,
+        characters: page.text.length,
+        truncated: page.text.length > maxChars,
+        text,
+        note: label
+          ? `已登记为本任务参考材料 [${label}]。正文引用该页事实时使用 [${label}] 标记，应用会生成带链接的脚注。`
+          : '已登记为参考材料，但未纳入本次上下文预算；引用时改用 Markdown 链接，不要使用 [S1] 形式。'
+      })
+    }
   }
 }
 

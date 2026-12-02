@@ -9,7 +9,7 @@ import type { AppInfo, AppSettings, DocThemeInfo, PartialSettings, ThemeMode } f
 import { docThemePreset, resolveArticleTypography } from '@shared/docTheme'
 
 const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   appearance: { themeMode: 'light' },
   typography: { fontFamily: 'sans', fontSize: 14, lineHeight: 2.05, maxWidth: 740, docThemeId: 'default' },
   editor: {
@@ -21,6 +21,15 @@ const DEFAULT_SETTINGS: AppSettings = {
     spellcheck: false
   },
   agent: { approvalMode: 'ask', maxRounds: 12, temperature: 0.3 },
+  web: {
+    enabled: true,
+    provider: 'tavily',
+    endpoint: '',
+    maxResults: 5,
+    allowFetch: true,
+    allowBrowser: true,
+    maxCallsPerTask: 8
+  },
   prediction: { enabled: true, auto: true, debounceMs: 800, maxPerMinute: 6, maxTokens: 120 },
   export: { includeTheme: true, includeSources: true, pageSize: 'A4', marginMm: 18 },
   storage: { assetsFolder: 'assets', cacheDir: '', demoWorkspaceDir: '' },

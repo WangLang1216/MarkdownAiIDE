@@ -19,6 +19,7 @@ import Resizer from './shell/Resizer.vue'
 import CenterPanel from './shell/CenterPanel.vue'
 import AppearanceModal from './shell/AppearanceModal.vue'
 import ProviderModal from './shell/ProviderModal.vue'
+import WebAccessModal from './shell/WebAccessModal.vue'
 import ShortcutsModal from './shell/ShortcutsModal.vue'
 import AboutModal from './shell/AboutModal.vue'
 import ImagePreview from './shell/ImagePreview.vue'
@@ -202,6 +203,7 @@ onBeforeUnmount(() => {
 
     <AppearanceModal v-if="ui.modal === 'appearance'" />
     <ProviderModal v-if="ui.modal === 'providers'" />
+    <WebAccessModal v-if="ui.modal === 'web'" />
     <ShortcutsModal v-if="ui.modal === 'shortcuts'" />
     <AboutModal v-if="ui.modal === 'about'" />
     <UpdateModal v-if="ui.modal === 'update'" />

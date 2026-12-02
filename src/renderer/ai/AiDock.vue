@@ -31,6 +31,7 @@ const providerOpen = ref(false)
 const providerTrigger = ref<HTMLButtonElement | null>(null)
 const providerMenu = ref<HTMLElement | null>(null)
 const approvalMode = computed(() => settings.settings.agent.approvalMode)
+const webEnabled = computed(() => settings.settings.web.enabled)
 const automaticScope = computed(() => resolveAgentScope('auto', approvalMode.value, Boolean(workspace.info)))
 const approvalOptions: Record<AgentApprovalMode, { label: string; description: string; icon: string }> = {
   ask: { label: '请求批准', description: '每次修改都需你批准', icon: 'lock' },
@@ -812,6 +813,15 @@ watch(() => agent.history[0]?.task.taskId, async () => {
             </button>
           </div>
         </div>
+        <button
+          class="iconbtn web-toggle"
+          :class="{ on: webEnabled }"
+          :title="webEnabled ? '联网已开启，点击管理' : '联网已关闭，点击开启检索与抓取'"
+          :aria-label="webEnabled ? '联网已开启' : '联网已关闭'"
+          @click.stop="ui.modal = 'web'"
+        >
+          <Icon name="globe" :size="14" />
+        </button>
         <span class="ai-shortcut">Enter 发送 · Shift Enter 换行</span>
         <div class="provider-control" @focusout="onProviderFocusOut" @click.stop>
           <button
@@ -1037,6 +1047,11 @@ watch(() => agent.history[0]?.task.taskId, async () => {
 .picker-trigger.full-access,
 .picker-menu .full-access {
   color: var(--full-access-text);
+}
+
+.web-toggle.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .picker-option-text {

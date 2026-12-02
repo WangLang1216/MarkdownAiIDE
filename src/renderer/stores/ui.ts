@@ -8,7 +8,7 @@ import { popModal, pushModal } from '@shared/modal'
 import type { ContentWidth, EditorMode } from '../types'
 
 /** 限定界面状态库可切换的弹窗类型。 */
-export type ModalName = 'appearance' | 'providers' | 'shortcuts' | 'review' | 'about' | 'update' | null
+export type ModalName = 'appearance' | 'providers' | 'web' | 'shortcuts' | 'review' | 'about' | 'update' | null
 
 /** 保存图片预览弹窗需要的图像地址和说明。 */
 export interface ImagePreviewState {

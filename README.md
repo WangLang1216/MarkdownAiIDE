@@ -1,6 +1,6 @@
 # 小彭友 · Markdown AI IDE
 
-小彭友是一款开源、本地优先的 Markdown 桌面编辑器。拖入元素搭建文稿，用 AI 写作助手提问、润色和续写，并按需审阅 AI 修改。文稿以普通 `.md` 文件保存在磁盘，基础编辑无需账号。
+小彭友是一款开源、本地优先的 Markdown 桌面编辑器。拖入元素搭建文稿，用 AI 写作助手提问、润色和续写，需要时联网检索并标注来源，并按需审阅 AI 修改。文稿以普通 `.md` 文件保存在磁盘，基础编辑无需账号。
 
 [下载 Windows 安装包](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest) · [功能与实现文档](docs/README.md) · [提交问题](https://github.com/WangLang1216/MarkdownAiIDE/issues)
 
@@ -18,6 +18,7 @@
 - **范围与审批** · 可为任务选择当前文档、选中部分或工作区范围，并设置「请求批准」「帮我批准」或「完全访问」。在「请求批准」模式下，先看修改差异，再决定是否应用。
 - **参考材料与上下文** · 可添加图片、网页及 Markdown、PDF、DOCX、XLSX、PPTX 等文件作为参考。编辑器里有选区时，输入框上方会出现「选中内容 · N 字」，发送时会把选中的原文一并交给模型，点一下即可取消。写作助手保留历史对话，便于回看与继续追问。
 - **切换模型** · 可选内置离线演示，或接入 DeepSeek、Ollama、LM Studio 等 OpenAI 兼容服务。模型菜单会显示服务名称、模型 ID 和当前选项，右上角「模型配置」可直接打开模型服务设置。
+- **联网检索** · 在「联网与搜索」里填入搜索服务的密钥（Tavily、元宝搜索、博查，或自建 SearXNG），助手就能自己检索公开网页。默认开启，填好密钥即生效；抓到的页面会登记为本任务参考材料，正文里用 `[S1]` 标注即生成带链接的脚注。能力分三级：搜索摘要 → 抓取正文 → 浏览器渲染脚本页面，越往后越慢，由模型按需升级。只读取公网 http/https 地址：普通抓取不执行脚本、不带 Cookie；浏览器渲染用独立内存会话，关闭 Node 能力并拒绝弹窗、下载与权限申请。每个任务有调用次数上限，输入框的 🌐 图标可快速开关。
 
 ![本地 DEV 版的 AI 演示回复和模型切换菜单](docs/screenshots/ai-v1.0.1.png)
 
@@ -36,11 +37,11 @@
 
 ## 安装与启动
 
-1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-1.0.7-x64-Setup.exe`。
+1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-1.0.8-x64-Setup.exe`。
 2. 运行安装程序，按向导选择安装目录。
 3. 从开始菜单或桌面快捷方式打开「小彭友」。通过「文件」打开 Markdown 文稿或工作区，也可以将 Markdown 文件拖到标签栏。
 
-v1.0.7 提供未签名的 Windows x64 安装包。发布页也提供源码 ZIP 和 SHA-256 校验文件。
+v1.0.8 提供未签名的 Windows x64 安装包。发布页也提供源码 ZIP 和 SHA-256 校验文件。
 
 ### 体验写作助手
 
@@ -65,11 +66,19 @@ npm run dev
 | `npm run build` | 检查类型并构建生产代码 |
 | `npm run package` | 在 Windows 上生成 NSIS 安装包和更新清单，输出到 `dist/` |
 
-发布新版时，先更新 `package.json` 和锁文件中的版本号。运行 `npm run package` 后，将同一次构建生成的安装包、`latest.yml` 和 `.blockmap` 上传到对应的 GitHub 正式发行版，例如 `v1.0.7`。上传时保留文件名，`latest.yml` 用于客户端下载与校验安装包。
+发布新版时，先更新 `package.json` 和锁文件中的版本号。运行 `npm run package` 后，将同一次构建生成的安装包、`latest.yml` 和 `.blockmap` 上传到对应的 GitHub 正式发行版，例如 `v1.0.8`。上传时保留文件名，`latest.yml` 用于客户端下载与校验安装包。
 
 项目基于 Electron、Vue 3、TypeScript 和 CodeMirror 6。模块划分、IPC、文档 Agent 与导出链路见[代码实现说明](docs/04-代码实现说明.md)。
 
 ## 更新日志
+
+### v1.0.8
+
+- **AI 联网检索** · 可接入 Tavily、元宝搜索、博查或自建 SearXNG，助手会先搜索，再按需抓取正文，必要时用无头浏览器渲染依赖脚本的页面。抓到的页面自动登记为本任务参考材料，正文用 `[S1]` 标注即生成带链接的脚注；输入框的 🌐 图标可随时开关，每个任务有调用次数上限。
+- **来源与安全** · 只读取公网 http/https 地址。普通抓取不执行脚本、不带 Cookie；浏览器渲染使用独立内存会话，关闭 Node 能力，并拒绝弹窗、下载与权限申请。
+- **顶部元素条居中** · 加粗、列表等格式按钮始终居中，锁定与保存状态固定在右侧，窄窗口下不再偏移。
+- **右键复制修复** · 选中文字后右键不再丢失选区，锁定态和编辑态的「复制」「剪切」都能正常使用。
+- **行内语法修复** · 粗体中嵌套行内代码时两种样式同时生效，不再出现裸露的 `**` 或丢失粗体。
 
 ### v1.0.7
 

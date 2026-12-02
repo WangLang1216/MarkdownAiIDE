@@ -47,6 +47,10 @@ const dragging = ref(false)
 const menu = ref<{ x: number; y: number; hasSelection: boolean } | null>(null)
 const emojiPicker = ref<{ from: number; to: number; x: number; y: number } | null>(null)
 let pendingSelection: { from: number; to: number } | null = null
+// 右键按下时浏览器会先把选区收起再抛 contextmenu，这里在 capture 阶段留一份原生快照，
+// 否则锁定态取不到选中文字，「复制」会变成不可点。
+let pendingNativeRange: Range | null = null
+let pendingNativeText = ''
 let unregisterBridge: (() => void) | null = null
 let autoTimer = 0
 let currentLoadedId: string | null = null
@@ -147,19 +151,56 @@ function previewDocumentImage(event: MouseEvent | KeyboardEvent): void {
   ui.openImage(image.currentSrc || image.src, image.alt || '文稿图片')
 }
 
+/** 记下按下右键前的原生选区，供 contextmenu 恢复 */
+function rememberNativeSelection(): void {
+  const selection = window.getSelection()
+  const text = selection?.toString() ?? ''
+  if (!selection || !selection.rangeCount || !text) {
+    pendingNativeRange = null
+    pendingNativeText = ''
+    return
+  }
+  pendingNativeRange = selection.getRangeAt(0).cloneRange()
+  pendingNativeText = text
+}
+
+/** 把被右键收起的原生选区放回去；节点已被重绘替换时放弃（此时仍有文字兜底） */
+function restoreNativeSelection(): void {
+  const range = pendingNativeRange
+  const selection = window.getSelection()
+  if (!range || !selection || !range.commonAncestorContainer.isConnected) return
+  try {
+    selection.removeAllRanges()
+    selection.addRange(range)
+  } catch {
+    // 节点结构已变化，ignore：复制时用快照文字兜底
+  }
+}
+
+/** 右键后 CodeMirror 常把选区收起，取选区时优先用按下前的快照 */
+function activeRange(): { from: number; to: number } {
+  const current = controller.value?.getSelection() ?? { from: 0, to: 0 }
+  if (current.from !== current.to) return current
+  if (pendingSelection && pendingSelection.from !== pendingSelection.to) return pendingSelection
+  return current
+}
+
 function onEditorMouseDown(event: MouseEvent): void {
   if (event.button === 0 && (event.target as HTMLElement | null)?.closest('.cm-widget-image img')) {
     event.preventDefault()
     event.stopPropagation()
     return
   }
+  // 右键：CodeMirror / 浏览器会先收起选区，先留快照再让事件继续往下走
+  if (event.button === 2) {
+    pendingSelection = controller.value?.getSelection() ?? null
+    rememberNativeSelection()
+  }
   // 锁定态把左键事件留给浏览器：可像普通网页一样拖选表格、公式与正文并复制
   if (ui.locked) {
     if (event.button === 0) event.stopPropagation()
     return
   }
-  if (event.button !== 2) return
-  pendingSelection = controller.value?.getSelection() ?? null
 }
 
 /** 锁定态同时放行双击选词，避免 CodeMirror 接管后无法选中 */
@@ -191,24 +232,23 @@ function onContextMenu(event: MouseEvent): void {
   const editor = controller.value
   if (!editor || !host.value) return
   event.preventDefault()
-  const current = editor.getSelection()
-  let selection = current
-  // 右键可能让光标先收起：恢复按下右键前的选区，保证样式作用在原文字上
-  if (
-    !ui.locked &&
-    current.from === current.to &&
-    pendingSelection &&
-    pendingSelection.from !== pendingSelection.to
-  ) {
-    selection = pendingSelection
-    editor.setSelection(selection.from, selection.to)
+  let hasSelection: boolean
+  if (ui.locked) {
+    // 锁定态用原生选区：被右键收起过就先还原，还原失败时用快照文字判定
+    if (!window.getSelection()?.toString() && pendingNativeText) restoreNativeSelection()
+    const selectedText = window.getSelection()?.toString() ?? ''
+    hasSelection = selectedText.length > 0 || pendingNativeText.length > 0
+  } else {
+    const selection = activeRange()
+    // 右键可能让光标先收起：恢复按下右键前的选区，保证样式作用在原文字上
+    if (selection.from !== selection.to) editor.setSelection(selection.from, selection.to)
+    hasSelection = selection.from !== selection.to
   }
   const rect = host.value.getBoundingClientRect()
-  const selectedText = ui.locked ? (window.getSelection()?.toString() ?? '') : ''
   menu.value = {
     x: Math.max(6, Math.min(event.clientX - rect.left, rect.width - 200)),
     y: Math.max(6, Math.min(event.clientY - rect.top, rect.height - 300)),
-    hasSelection: ui.locked ? selectedText.length > 0 : selection.from !== selection.to
+    hasSelection
   }
 }
 
@@ -334,17 +374,17 @@ async function runMenuAction(action: ContextAction): Promise<void> {
     case 'copy': {
       // 锁定态取浏览器原生选区，复制到的就是屏幕上看到的成稿文字
       if (ui.locked) {
-        const text = window.getSelection()?.toString() ?? ''
+        const text = window.getSelection()?.toString() || pendingNativeText
         if (text) await window.api.app.writeClipboardText(text).catch(() => undefined)
         break
       }
-      const range = editor.getSelection()
+      const range = activeRange()
       const text = editor.getText().slice(range.from, range.to)
       if (text) await window.api.app.writeClipboardText(text).catch(() => undefined)
       break
     }
     case 'cut': {
-      const range = editor.getSelection()
+      const range = activeRange()
       const text = editor.getText().slice(range.from, range.to)
       if (text) {
         await window.api.app.writeClipboardText(text).catch(() => undefined)

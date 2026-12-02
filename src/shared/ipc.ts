@@ -38,6 +38,8 @@ import type {
   DocThemeInfo,
   WorkspaceInfo,
   WorkspaceRootTree,
+  WebSearchResponse,
+  WebStatusView,
   WorkspaceSearchHit,
   ExportPdfInput,
   ExportPdfResult,
@@ -116,6 +118,12 @@ export const IPC = {
     remove: 'providers:remove',
     test: 'providers:test',
     setDefault: 'providers:set-default'
+  },
+  web: {
+    status: 'web:status',
+    saveSecret: 'web:save-secret',
+    clearSecret: 'web:clear-secret',
+    test: 'web:test'
   },
   agent: {
     start: 'agent:start',
@@ -417,6 +425,13 @@ export interface DesktopAPI {
     remove(providerId: string): Promise<void>
     test(providerId: string): Promise<ConnectionResult>
     setDefault(providerId: string): Promise<ProviderConfig[]>
+  }
+  /** 联网检索的配置状态、密钥管理与连通性测试能力。 */
+  web: {
+    status(): Promise<WebStatusView>
+    saveSecret(secret: string): Promise<WebStatusView>
+    clearSecret(): Promise<WebStatusView>
+    test(query: string): Promise<WebSearchResponse>
   }
   /** 显式 Agent 任务的启动、响应、取消与状态恢复能力。 */
   agent: {

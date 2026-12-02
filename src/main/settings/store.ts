@@ -12,7 +12,7 @@ import type { AppSettings, PartialSettings, RecentEntry } from '@shared/types'
 
 /** 定义首次启动、设置缺省及重置时使用的默认值。 */
 export const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   appearance: { themeMode: 'light' },
   typography: {
     fontFamily: 'sans',
@@ -33,6 +33,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
     approvalMode: 'ask',
     maxRounds: 12,
     temperature: 0.3
+  },
+  web: {
+    enabled: true,
+    provider: 'tavily',
+    endpoint: '',
+    maxResults: 5,
+    allowFetch: true,
+    allowBrowser: true,
+    maxCallsPerTask: 8
   },
   prediction: {
     enabled: true,
@@ -117,6 +126,7 @@ export class SettingsStore {
       typography: { ...this.settings.typography, ...patch.typography },
       editor: { ...this.settings.editor, ...patch.editor },
       agent: { ...this.settings.agent, ...patch.agent },
+      web: { ...this.settings.web, ...patch.web },
       prediction: { ...this.settings.prediction, ...patch.prediction },
       export: { ...this.settings.export, ...patch.export },
       storage: { ...this.settings.storage, ...patch.storage },
@@ -201,7 +211,7 @@ export class SettingsStore {
 
   private normalize(settings: AppSettings): AppSettings {
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       appearance: {
         themeMode: ['light', 'dark', 'system'].includes(settings.appearance.themeMode)
           ? settings.appearance.themeMode
@@ -231,6 +241,18 @@ export class SettingsStore {
             : 'ask',
         maxRounds: clamp(settings.agent.maxRounds, 2, 24, 12),
         temperature: clamp(settings.agent.temperature, 0, 1.5, 0.3)
+      },
+      web: {
+        enabled: settings.web?.enabled !== false,
+        provider: ['tavily', 'bocha', 'searxng', 'yuanbao'].includes(settings.web?.provider ?? '')
+          ? settings.web.provider
+          : 'tavily',
+        endpoint:
+          typeof settings.web?.endpoint === 'string' ? settings.web.endpoint.trim().slice(0, 512) : '',
+        maxResults: clamp(settings.web?.maxResults ?? 5, 1, 10, 5),
+        allowFetch: settings.web?.allowFetch !== false,
+        allowBrowser: settings.web?.allowBrowser !== false,
+        maxCallsPerTask: clamp(settings.web?.maxCallsPerTask ?? 8, 1, 24, 8)
       },
       prediction: {
         enabled: Boolean(settings.prediction.enabled),
@@ -303,11 +325,15 @@ export class SettingsStore {
         approvalMode: parsed.agent?.approvalMode ??
           (parsed.agent?.autoApplyCurrentDocument === true ? 'assisted' : DEFAULT_SETTINGS.agent.approvalMode)
       },
+      web: { ...DEFAULT_SETTINGS.web, ...parsed.web },
       prediction: { ...DEFAULT_SETTINGS.prediction, ...parsed.prediction },
       export: { ...DEFAULT_SETTINGS.export, ...parsed.export },
       storage: { ...DEFAULT_SETTINGS.storage, ...parsed.storage },
       appBehavior: { ...DEFAULT_SETTINGS.appBehavior, ...parsed.appBehavior }
     }
+    // v1 的设置结构里没有联网字段，旧配置从未表达过这一意愿；
+    // 升级到 v2 时统一按“默认开启”处理，用户之后手动关闭会被正常保留。
+    if ((parsed.schemaVersion ?? 1) < 2) merged.web = { ...merged.web, enabled: true }
     return this.normalize(merged)
   }
 

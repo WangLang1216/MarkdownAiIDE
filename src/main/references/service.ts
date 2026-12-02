@@ -35,7 +35,7 @@ import type { DocumentService } from '../documents/service'
 import type { WorkspaceService } from '../workspace/service'
 import type { AttachmentService } from '../attachments/service'
 import { extractOfficeText } from './office'
-import { fetchPage } from './web'
+import { fetchPage, type FetchedPage } from './web'
 
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024
 const MAX_PDF_PAGES = 200
@@ -201,51 +201,59 @@ export class ReferenceService {
   private async addWeb(input: AddSourceInput, roles: ReferenceRole[]): Promise<SourceAsset> {
     const url = input.url?.trim()
     if (!url) throw new AppError('INVALID_INPUT', '请填写网页链接。')
-    const sourceId = newId('src')
     try {
       const page = await fetchPage(url)
-      const drafts = chunkParagraphs(page.text, (from, to, headingPath) => ({
-        kind: 'document',
-        documentId: null,
-        relativePath: page.finalUrl,
-        revision: null,
-        headingPath,
-        fromUtf16: from,
-        toUtf16: to
-      }))
-      const chunks = drafts.map((draft, index) => ({
-        sourceId,
-        sourceVersion: 1,
-        chunkId: `${sourceId}:1:${index}`,
-        text: draft.text,
-        locator: { kind: 'web' as const, finalUrl: page.finalUrl, fragmentId: `frag-${index}` },
-        uncertain: false
-      }))
-      const asset: SourceAsset = {
-        sourceId,
-        sourceVersion: 1,
-        kind: 'web',
-        title: input.title?.trim() || page.title,
-        roles,
-        contentHash: sha256(page.text),
-        fetchedAt: page.fetchedAt,
-        requestedUrl: url,
-        finalUrl: page.finalUrl,
-        relativePath: null,
-        attachmentId: null,
-        status: 'ready',
-        message: null,
-        chunkCount: chunks.length,
-        createdAt: Date.now()
-      }
-      const stored = { asset, chunks }
-      this.sources.set(sourceId, stored)
-      await this.persist(stored)
-      return asset
+      return await this.addPage(page, roles, input.title)
     } catch (error) {
       logger.warn('references', '网页解析失败', { message: messageOf(error) })
       throw error instanceof AppError ? error : new AppError('SOURCE_UNREADABLE', messageOf(error))
     }
+  }
+
+  /**
+   * 把已经抓取完成的网页登记为参考材料。
+   * 供 Agent 联网工具复用，避免抓取与入库各拉一次页面。
+   */
+  async addPage(page: FetchedPage, roles: ReferenceRole[], title?: string): Promise<SourceAsset> {
+    const sourceId = newId('src')
+    const drafts = chunkParagraphs(page.text, (from, to, headingPath) => ({
+      kind: 'document',
+      documentId: null,
+      relativePath: page.finalUrl,
+      revision: null,
+      headingPath,
+      fromUtf16: from,
+      toUtf16: to
+    }))
+    const chunks = drafts.map((draft, index) => ({
+      sourceId,
+      sourceVersion: 1,
+      chunkId: `${sourceId}:1:${index}`,
+      text: draft.text,
+      locator: { kind: 'web' as const, finalUrl: page.finalUrl, fragmentId: `frag-${index}` },
+      uncertain: false
+    }))
+    const asset: SourceAsset = {
+      sourceId,
+      sourceVersion: 1,
+      kind: 'web',
+      title: title?.trim() || page.title,
+      roles,
+      contentHash: sha256(page.text),
+      fetchedAt: page.fetchedAt,
+      requestedUrl: page.requestedUrl || page.finalUrl,
+      finalUrl: page.finalUrl,
+      relativePath: null,
+      attachmentId: null,
+      status: 'ready',
+      message: null,
+      chunkCount: chunks.length,
+      createdAt: Date.now()
+    }
+    const stored = { asset, chunks }
+    this.sources.set(sourceId, stored)
+    await this.persist(stored)
+    return asset
   }
 
   private async addImage(input: AddSourceInput, roles: ReferenceRole[]): Promise<SourceAsset> {

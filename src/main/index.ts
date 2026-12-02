@@ -25,6 +25,8 @@ import { ThemeService } from './themes/service'
 import { ExportService } from './exports/service'
 import { AgentTools } from './agent/tools'
 import { AgentController } from './agent/controller'
+import { WebService } from './agent/web'
+import { BrowserService } from './agent/browser'
 import { MediaService, registerMediaScheme } from './media'
 import { applyContentSecurityPolicy, createMainWindow, lockDownPermissions } from './app/window'
 import { isolateDevUserData } from './app/devProfile'
@@ -156,7 +158,9 @@ async function bootstrap(): Promise<void> {
   const exports = new ExportService(documents, media, settings)
   media.registerProtocols(() => appPaths().themesDir)
 
-  const tools = new AgentTools({ documents, workspace, changes, references })
+  const web = new WebService(settings, secrets)
+  const browser = new BrowserService(settings)
+  const tools = new AgentTools({ documents, workspace, changes, references, web, browser })
   const agent = new AgentController({
     providers,
     documents,
@@ -166,7 +170,8 @@ async function bootstrap(): Promise<void> {
     attachments,
     media,
     settings,
-    tools
+    tools,
+    web
   })
 
   await bootstrapWorkspace(settings, workspace, documents)
@@ -249,6 +254,7 @@ async function bootstrap(): Promise<void> {
     themes,
     exports,
     media,
+    web,
     lifecycle: {
       async resolveClose(action, remember) {
         logger.info('lifecycle', '用户选择关闭方式', { action, remember })
