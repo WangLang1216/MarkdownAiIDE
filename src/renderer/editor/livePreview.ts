@@ -247,13 +247,25 @@ export interface LivePreviewOptions {
   locked: () => boolean
 }
 
+/** 独立成行的图片块：整行只有一张图片，正文里可能是一大段 base64。 */
+function isImageBlock(state: EditorState, block: LiveBlock): boolean {
+  if (block.type !== 'text' || block.fromLine !== block.toLine) return false
+  return IMAGE_ONLY.test(state.doc.line(block.fromLine).text)
+}
+
 function shouldShowSource(state: EditorState, block: LiveBlock, locked: boolean): boolean {
   // 锁定：无论光标、选区或点击，都把块保留为渲染形态
   if (locked) return false
-  const headLine = state.doc.lineAt(state.selection.main.head).number
-  if (headLine >= block.fromLine && headLine <= block.toLine) return true
   const from = state.doc.line(block.fromLine).from
   const to = state.doc.line(block.toLine).to
+  // 图片按整体处理：光标停在行的两端只是「路过」图片，不算进入源码。
+  // 否则在图片尾部按左键会把整行 base64 摊开，正文被挤成一堵墙；
+  // 只有编辑位置真正落在源码内部（如查找命中）才回退成源码。
+  if (isImageBlock(state, block)) {
+    return state.selection.ranges.some((range) => range.head > from && range.head < to)
+  }
+  const headLine = state.doc.lineAt(state.selection.main.head).number
+  if (headLine >= block.fromLine && headLine <= block.toLine) return true
   return state.selection.ranges.some(
     (range) => range.from !== range.to && range.from <= to && range.to >= from
   )
@@ -326,22 +338,37 @@ function widgetForBlock(
     if (isTocLine(line.text)) return new TocWidget(headingEntries(state, blocks), locked)
     const match = IMAGE_ONLY.exec(line.text)
     if (match) {
+      // 说明文字从「![」之后开始；行首空格也算在 match[0] 里
+      const altFrom = from + match[0].indexOf('![') + 2
       return new ImageWidget({
         documentId: options.documentId(),
         raw: match[2],
         alt: match[1],
         block: true,
-        loadRemote: options.loadRemoteImages()
+        loadRemote: options.loadRemoteImages(),
+        sourceFrom: from,
+        sourceTo: line.to,
+        altFrom,
+        altTo: altFrom + match[1].length
       })
     }
   }
   return null
 }
 
-function buildBlockDecorations(state: EditorState, options: LivePreviewOptions): DecorationSet {
+/** 块级 Widget 与「原子区间」共用一次扫描结果：整块替换装饰 + 光标需整体跨过的范围。 */
+interface BlockLayer {
+  decorations: DecorationSet
+  atoms: DecorationSet
+}
+
+function buildBlockLayer(state: EditorState, options: LivePreviewOptions): BlockLayer {
   const index = buildIndex(state.doc)
   const locked = options.locked()
   const ranges: Range<Decoration>[] = []
+  // 渲染态的图片块整行都是 base64：声明成原子区间后，左右键/上下键/拖选
+  // 都会一次跨过整张图片，而不会停在源码中间。
+  const atoms: Range<Decoration>[] = []
   for (const block of index.blocks) {
     if (
       block.type !== 'table' &&
@@ -353,18 +380,23 @@ function buildBlockDecorations(state: EditorState, options: LivePreviewOptions):
       continue
     }
     if (shouldShowSource(state, block, locked)) continue
-    const widget = widgetForBlock(block, state, options, locked, index.blocks)
-    if (!widget) continue
     const from = state.doc.line(block.fromLine).from
     const to = state.doc.line(block.toLine).to
+    // 区间连带行尾换行一起算：否则光标会先停在图片尾部（行末）再跨过去，
+    // 一次按键只走到图片边缘，看起来像「没跳过」。
+    if (isImageBlock(state, block)) {
+      atoms.push(Decoration.mark({}).range(from, Math.min(to + 1, state.doc.length)))
+    }
+    const widget = widgetForBlock(block, state, options, locked, index.blocks)
+    if (!widget) continue
     ranges.push(Decoration.replace({ widget, block: true }).range(from, to))
   }
-  return Decoration.set(ranges, true)
+  return { decorations: Decoration.set(ranges, true), atoms: Decoration.set(atoms, true) }
 }
 
 function blockDecorationField(options: LivePreviewOptions) {
-  return StateField.define<DecorationSet>({
-    create: (state) => buildBlockDecorations(state, options),
+  return StateField.define<BlockLayer>({
+    create: (state) => buildBlockLayer(state, options),
     update(value, transaction) {
       // 输入法组合期间不重建块级 Widget，避免 DOM 替换打断上屏
       if (transaction.isUserEvent('input.type.compose')) {
@@ -372,17 +404,24 @@ function blockDecorationField(options: LivePreviewOptions) {
         // 但旧装饰必须随文档映射：留用旧区间会让整块 Widget 盖到错位的行上，
         // 换行数量变化时直接重建，避免映射出与行边界不对齐的块范围。
         if (transaction.startState.doc.lines !== transaction.state.doc.lines) {
-          return buildBlockDecorations(transaction.state, options)
+          return buildBlockLayer(transaction.state, options)
         }
-        return value.map(transaction.changes)
+        return {
+          decorations: value.decorations.map(transaction.changes),
+          atoms: value.atoms.map(transaction.changes)
+        }
       }
       const refresh = transaction.effects.some((effect) => effect.is(liveRefreshEffect))
       if (transaction.docChanged || transaction.selection !== undefined || refresh) {
-        return buildBlockDecorations(transaction.state, options)
+        return buildBlockLayer(transaction.state, options)
       }
       return value
     },
-    provide: (field) => EditorView.decorations.from(field)
+    provide: (field) => [
+      EditorView.decorations.from(field, (value) => value.decorations),
+      // 切换源码模式时字段会随扩展一起摘掉，取值时留个兜底，避免重配过程中读到空字段
+      EditorView.atomicRanges.of((view) => view.state.field(field, false)?.atoms ?? Decoration.none)
+    ]
   })
 }
 
@@ -494,7 +533,11 @@ function inlineDecorations(text: string, context: InlineContext): void {
         raw: match[2],
         alt: match[1],
         block: false,
-        loadRemote: context.loadRemote
+        loadRemote: context.loadRemote,
+        sourceFrom: context.lineFrom + start,
+        sourceTo: context.lineFrom + end,
+        altFrom: context.lineFrom + start + 2,
+        altTo: context.lineFrom + start + 2 + match[1].length
       })
     )
   }

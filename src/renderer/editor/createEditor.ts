@@ -18,7 +18,7 @@ import {
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from '@codemirror/commands'
 import { GFM } from '@lezer/markdown'
-import { HighlightStyle, indentOnInput, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { HighlightStyle, foldKeymap, indentOnInput, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { tags } from '@lezer/highlight'
 import {
@@ -37,6 +37,7 @@ import type { EditorCallbacks, EditorFacade } from '../lib/editorApi'
 import { splitParagraphs } from '@shared/markdown/paragraphs'
 import { findLinkAt, findLinkByTextRange, wrapLinkSource } from '@shared/markdown/links'
 import { livePreviewExtension, liveRefreshEffect } from './livePreview'
+import { sourceImageExtension } from './sourceImage'
 import { slashMenu } from './slashMenu'
 import { pickCodeLanguage } from './codeLanguageMenu'
 import { detectCodeLanguage } from './codeLanguage'
@@ -264,7 +265,13 @@ export class EditorController implements EditorFacade {
       EditorView.lineWrapping,
       markdown({ base: markdownLanguage, extensions: [GFM] }),
       linkDeleteKeymap,
-      keymap.of([{ key: 'Enter', run: endHeading }, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+      keymap.of([
+        { key: 'Enter', run: endHeading },
+        ...defaultKeymap,
+        ...historyKeymap,
+        ...foldKeymap,
+        indentWithTab
+      ]),
       search({ top: false }),
       searchHighlight,
       ghostField,
@@ -335,6 +342,8 @@ export class EditorController implements EditorFacade {
     return [
       syntaxHighlighting(markdownHighlight),
       ...(this.lineNumbersVisible ? [lineNumbers()] : []),
+      // 源码/分屏里把几 MB 的 base64 折成 ![名称]，悬浮可看缩略图，复制仍是完整源码
+      sourceImageExtension(),
       EditorView.theme({
         '.cm-scroller': { fontFamily: 'var(--mono-font)' },
         '.cm-content': { fontFamily: 'var(--mono-font)' }

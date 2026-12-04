@@ -5,7 +5,7 @@
 
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, extname, resolve } from 'node:path'
-import { nativeImage, protocol } from 'electron'
+import { nativeImage, net, protocol, type NativeImage } from 'electron'
 import { AppError } from '@shared/errors'
 import { collectImageRefs } from '@shared/markdown/images'
 import type { DocumentService } from './documents/service'
@@ -126,6 +126,35 @@ export class MediaService {
       }
     }
     return images
+  }
+
+  /**
+   * 把正文或预览里的图片地址读成原生图片，供「复制图片」写入系统剪贴板。
+   * data: 直接解析；mdres:// 走文稿授权目录读取；http(s) 由主进程代为抓取。
+   */
+  async imageForClipboard(src: string): Promise<NativeImage> {
+    const value = src.trim()
+    if (/^data:image\//i.test(value)) {
+      const image = nativeImage.createFromDataURL(value)
+      if (image.isEmpty()) throw new AppError('INVALID_INPUT', '图片数据无法解析。')
+      return image
+    }
+    if (value.startsWith('mdres://')) {
+      const url = new URL(value)
+      const relativePath = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
+      const abs = await this.resolveForDocument(url.hostname, relativePath)
+      const image = nativeImage.createFromBuffer(await readFile(abs))
+      if (image.isEmpty()) throw new AppError('INVALID_INPUT', '图片格式不受支持。')
+      return image
+    }
+    if (/^https?:\/\//i.test(value)) {
+      const response = await net.fetch(value).catch(() => null)
+      if (!response?.ok) throw new AppError('FILE_NOT_FOUND', '远程图片读取失败。')
+      const image = nativeImage.createFromBuffer(Buffer.from(await response.arrayBuffer()))
+      if (image.isEmpty()) throw new AppError('INVALID_INPUT', '图片格式不受支持。')
+      return image
+    }
+    throw new AppError('INVALID_INPUT', '暂不支持复制这种图片地址。')
   }
 
   /** 导出 HTML 前把本地图片内联为 data URL，保证文件可离线打开 */

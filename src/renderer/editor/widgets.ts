@@ -23,6 +23,12 @@ interface ImageSpec {
   alt: string
   block: boolean
   loadRemote: boolean
+  /** 图片语法在文稿中的起止位置；右键菜单的「复制/剪切图片」按它定位与删除 */
+  sourceFrom: number
+  sourceTo: number
+  /** 说明文字（alt）在文稿中的起止位置；点说明就地改名时按它回写 */
+  altFrom: number
+  altTo: number
 }
 
 /** 用图片节点替代未编辑的图片语法，并提供失效时的回退显示。 */
@@ -42,14 +48,22 @@ export class ImageWidget extends WidgetType {
       a.alt === b.alt &&
       a.block === b.block &&
       a.documentId === b.documentId &&
-      a.loadRemote === b.loadRemote
+      a.loadRemote === b.loadRemote &&
+      a.sourceFrom === b.sourceFrom &&
+      a.sourceTo === b.sourceTo &&
+      a.altFrom === b.altFrom &&
+      a.altTo === b.altTo
     )
   }
 
   /** 构造当前 Markdown 装饰对应的浏览器节点。 */
-  override toDOM(): HTMLElement {
+  override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement(this.spec.block ? 'div' : 'span')
     wrap.className = 'cm-widget-image'
+    // 右键菜单据此判断点中的是图片，并拿到可整段删除的源码区间
+    wrap.dataset.imageFrom = String(this.spec.sourceFrom)
+    wrap.dataset.imageTo = String(this.spec.sourceTo)
+    if (this.spec.block) wrap.dataset.imageBlock = '1'
     const resolved = resolveImageSrc(this.spec.raw, {
       documentId: this.spec.documentId,
       loadRemoteImages: this.spec.loadRemote
@@ -75,19 +89,79 @@ export class ImageWidget extends WidgetType {
         img.replaceWith(broken)
       })
       wrap.append(img)
-      if (this.spec.block && this.spec.alt) {
-        const caption = document.createElement('span')
-        caption.className = 'caption'
-        caption.textContent = this.spec.alt
-        wrap.append(caption)
-      }
     }
+    // 独立成行的图片始终保留说明位：没有名称时悬停显示「添加图片说明」，点一下就能命名
+    if (this.spec.block) wrap.append(this.buildCaption(view))
     return wrap
   }
 
+  /** 说明文字节点：平时是纯文本，点一下换成输入框就地改名。 */
+  private buildCaption(view: EditorView): HTMLElement {
+    const caption = document.createElement('span')
+    caption.className = 'caption'
+    if (!this.spec.alt) caption.classList.add('empty')
+    caption.textContent = this.spec.alt || '添加图片说明'
+    caption.title = '点击修改图片说明'
+    // 说明是控件：按下时别让 CodeMirror 把光标挪进图片源码
+    caption.addEventListener('mousedown', (event) => {
+      if (caption.classList.contains('editing')) return
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    caption.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      this.beginCaptionEdit(view, caption)
+    })
+    return caption
+  }
+
+  /** 把说明文字换成输入框；回车/失焦保存，Esc 放弃。 */
+  private beginCaptionEdit(view: EditorView, caption: HTMLElement): void {
+    if (caption.classList.contains('editing')) return
+    const original = this.spec.alt
+    caption.classList.add('editing')
+    caption.textContent = ''
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'caption-input'
+    input.value = original
+    input.placeholder = '图片说明'
+    input.setAttribute('aria-label', '图片说明')
+    input.size = Math.max(10, Math.min(36, original.length || 10))
+    caption.append(input)
+    input.focus()
+    input.select()
+
+    let cancelled = false
+    const finish = (save: boolean): void => {
+      if (!caption.isConnected) return
+      caption.classList.remove('editing')
+      // 先还原显示；保存会重建 Widget，取消则直接回到原样
+      caption.textContent = original || '添加图片说明'
+      caption.classList.toggle('empty', !original)
+      const next = input.value.replace(/[\r\n]+/g, ' ').replace(/[[\]]/g, ' ').trim()
+      if (!save || next === original) return
+      view.dispatch({ changes: { from: this.spec.altFrom, to: this.spec.altTo, insert: next } })
+    }
+    input.addEventListener('keydown', (event) => {
+      // 输入框里的按键不要冒泡给 CodeMirror（Ctrl+B 等会变成排版命令）
+      event.stopPropagation()
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        input.blur()
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        cancelled = true
+        input.blur()
+      }
+    })
+    input.addEventListener('blur', () => finish(!cancelled))
+  }
+
   /** 向 CodeMirror 声明是否忽略属于当前装饰的事件。 */
-  override ignoreEvent(): boolean {
-    return false
+  override ignoreEvent(event: Event): boolean {
+    return Boolean((event.target as HTMLElement | null)?.closest?.('.caption'))
   }
 }
 
@@ -142,6 +216,13 @@ export interface TableSpec {
   locked?: boolean
 }
 
+/** 悬浮加号直径，与样式 .table-insert 的 width/height 保持一致 */
+const TABLE_PLUS_SIZE = 20
+/** 加号与表格边缘的间距（布局像素） */
+const TABLE_PLUS_GAP = 3
+/** 鼠标离开后延迟收起加号，留出从表格移到加号上的时间 */
+const TABLE_PLUS_HIDE_DELAY = 160
+
 /**
  * 表格 Widget：阅读态渲染成 HTML 表格，点击就地进入类似 Excel 的编辑态。
  *
@@ -150,6 +231,14 @@ export interface TableSpec {
  * 点击完成、焦点离开表格或按 Esc 时才整段回写一次 Markdown，一次编辑只占一个撤销步。
  */
 export class TableWidget extends WidgetType {
+  /** 所有存活表格共享一个 document 指针监听：加号浮在表格外侧，需要跨出 block 跟踪 */
+  private static readonly hoverTargets = new Set<TableWidget>()
+  private static hoverBound = false
+
+  private static dispatchHover(event: MouseEvent): void {
+    TableWidget.hoverTargets.forEach((widget) => widget.onHover(event))
+  }
+
   private header: string[]
   private rows: string[][]
   private aligns: TableAlign[]
@@ -160,6 +249,11 @@ export class TableWidget extends WidgetType {
   private tableEl: HTMLTableElement | null = null
   private block: HTMLElement | null = null
   private plus: HTMLButtonElement | null = null
+  /** 插入位置高亮线：横线标行、竖线标列 */
+  private line: HTMLElement | null = null
+  /** 延迟收起的定时器，用于让鼠标从表格移到外侧加号时不断档 */
+  private hideTimer: number | null = null
+  private view: EditorView | null = null
   private editing = false
   private active = { row: -1, col: 0 }
   /** 悬浮加号当前指向的插入点：列边界或行边界 */
@@ -227,6 +321,10 @@ export class TableWidget extends WidgetType {
     const scroll = document.createElement('div')
     scroll.className = 'table-scroll'
     const table = document.createElement('table')
+    // 高亮线画在表格上，用一条细线标出将要插入的行或列
+    const line = document.createElement('div')
+    line.className = 'table-insert-line'
+    line.hidden = true
     const plus = document.createElement('button')
     plus.type = 'button'
     plus.className = 'table-insert'
@@ -242,6 +340,15 @@ export class TableWidget extends WidgetType {
       event.preventDefault()
       event.stopPropagation()
       this.insertAtPointer()
+    })
+    // 加号浮在表格外侧，不在 block 的移动范围内，单独接管进出以维持高亮
+    plus.addEventListener('mouseenter', () => {
+      this.cancelHide()
+      this.setPlusActive(true)
+    })
+    plus.addEventListener('mouseleave', () => {
+      this.setPlusActive(false)
+      this.scheduleHide()
     })
     scroll.append(table)
     wrap.append(bar, scroll)
@@ -266,18 +373,25 @@ export class TableWidget extends WidgetType {
     wrap.addEventListener('focusout', (event) => this.onFocusOut(view, event))
     wrap.addEventListener('keydown', (event) => this.onKeydown(view, event))
 
-    // 加号挂在卡片外层：阅读态被 overflow:hidden 裁掉，且要能悬停到表格边缘外侧
+    // 加号挂在卡片外层：阅读态被 overflow:hidden 裁掉，且要能悬停到表格边缘外侧。
+    // 指针跟踪走共享的 document 监听，加号浮出 block 时也不会断档。
     const block = spacedBlock(wrap)
     block.classList.add('table-block')
-    block.append(plus)
-    block.addEventListener('mousemove', (event) => this.onHover(event))
-    block.addEventListener('mouseleave', () => this.hidePlus())
+    block.append(line, plus)
+    block.addEventListener('mouseleave', () => this.scheduleHide())
+    TableWidget.hoverTargets.add(this)
+    if (!TableWidget.hoverBound) {
+      TableWidget.hoverBound = true
+      document.addEventListener('mousemove', TableWidget.dispatchHover)
+    }
 
     this.wrap = wrap
     this.bar = bar
     this.tableEl = table
     this.block = block
     this.plus = plus
+    this.line = line
+    this.view = view
     this.renderTable()
     return block
   }
@@ -286,12 +400,16 @@ export class TableWidget extends WidgetType {
   override destroy(): void {
     this.detachOutside?.()
     this.detachOutside = null
+    TableWidget.hoverTargets.delete(this)
+    this.cancelHide()
     this.editing = false
     this.wrap = null
     this.bar = null
     this.tableEl = null
     this.block = null
     this.plus = null
+    this.line = null
+    this.view = null
   }
 
   /** 表格内部的点击与输入由自己处理，光标不落进表格源码。 */
@@ -359,9 +477,13 @@ export class TableWidget extends WidgetType {
     if (deleteCol) deleteCol.disabled = this.header.length <= 1
   }
 
-  /** 鼠标靠近列/行间隙时，在间隙处浮出圆形加号，点一下就在该位置插入。 */
+  /**
+   * 鼠标靠近行/列交界处时，在表格外侧浮出圆形加号，并在表格里画一条高亮线标出插入位置。
+   * 加号默认灰色，鼠标移到它周围才转为强调色；鼠标离远后延迟收起。
+   */
   private onHover(event: MouseEvent): void {
-    if (!this.editing || !this.tableEl || !this.block || !this.plus) return
+    if (this.spec.locked || !this.tableEl || !this.block || !this.plus || !this.line) return
+    this.cancelHide()
     const tableRect = this.tableEl.getBoundingClientRect()
     const blockRect = this.block.getBoundingClientRect()
     // 编辑器按 80%–140% 做 CSS zoom：rect 是缩放后的视口像素，
@@ -369,14 +491,29 @@ export class TableWidget extends WidgetType {
     const scale = this.block.offsetWidth ? blockRect.width / this.block.offsetWidth : 1
     const x = event.clientX
     const y = event.clientY
-    const near = 6 * scale
+
+    // 指针已经停在加号周围（加号浮在表格外侧）：保持显示并高亮，不重算位置
+    const plusRect = this.plus.getBoundingClientRect()
+    const plusReach = 8 * scale
+    if (
+      !this.plus.hidden &&
+      x >= plusRect.left - plusReach &&
+      x <= plusRect.right + plusReach &&
+      y >= plusRect.top - plusReach &&
+      y <= plusRect.bottom + plusReach
+    ) {
+      this.setPlusActive(true)
+      return
+    }
+
+    const near = 10 * scale
     if (
       x < tableRect.left - near ||
       x > tableRect.right + near ||
       y < tableRect.top - near ||
       y > tableRect.bottom + near
     ) {
-      this.hidePlus()
+      this.scheduleHide()
       return
     }
 
@@ -400,35 +537,85 @@ export class TableWidget extends WidgetType {
       rowHits.push({ index: index + 1, y: rect.bottom, distance: Math.abs(y - rect.bottom) })
     })
 
-    const limit = 7 * scale
+    // 只有贴近交界处才浮出加号：鼠标在单元格中间时不打扰阅读
+    const limit = 9 * scale
     const colHit = colHits.sort((a, b) => a.distance - b.distance)[0]
     const rowHit = rowHits.sort((a, b) => a.distance - b.distance)[0]
-    const useCol = Boolean(colHit && colHit.distance <= limit && (!rowHit || colHit.distance <= rowHit.distance))
+    const useCol = Boolean(colHit && colHit.distance <= limit && (!rowHit || colHit.distance < rowHit.distance))
     const useRow = Boolean(rowHit && rowHit.distance <= limit && !useCol)
     if (!useCol && !useRow) {
-      this.hidePlus()
+      this.scheduleHide()
       return
     }
 
+    const toLeft = (px: number): number => (px - blockRect.left) / scale
+    const toTop = (px: number): number => (px - blockRect.top) / scale
+    const size = TABLE_PLUS_SIZE
+
     if (useCol && colHit) {
-      // 列：竖直间隙与表格上边缘的交叉点
+      // 列：加号完全落在表格上边缘外侧，竖线贯穿整列间隙
       this.hoverInsert = { kind: 'col', index: colHit.index }
-      this.plus.style.left = `${(colHit.x - blockRect.left) / scale - 8}px`
-      this.plus.style.top = `${(tableRect.top - blockRect.top) / scale - 8}px`
+      this.plus.style.left = `${toLeft(colHit.x) - size / 2}px`
+      this.plus.style.top = `${toTop(tableRect.top) - size - TABLE_PLUS_GAP}px`
       this.plus.title = '在此处插入列'
+      this.line.className = 'table-insert-line col'
+      this.line.style.left = `${toLeft(colHit.x) - 1}px`
+      this.line.style.top = `${toTop(tableRect.top)}px`
+      this.line.style.width = '2px'
+      this.line.style.height = `${tableRect.height / scale}px`
     } else if (rowHit) {
-      // 行：表格左边缘与水平间隙的交叉点
+      // 行：加号完全落在表格左边缘外侧，横线贯穿整行间隙
       this.hoverInsert = { kind: 'row', index: rowHit.index }
-      this.plus.style.left = `${(tableRect.left - blockRect.left) / scale - 8}px`
-      this.plus.style.top = `${(rowHit.y - blockRect.top) / scale - 8}px`
+      this.plus.style.left = `${toLeft(tableRect.left) - size - TABLE_PLUS_GAP}px`
+      this.plus.style.top = `${toTop(rowHit.y) - size / 2}px`
       this.plus.title = '在此处插入行'
+      this.line.className = 'table-insert-line row'
+      this.line.style.left = `${toLeft(tableRect.left)}px`
+      this.line.style.top = `${toTop(rowHit.y) - 1}px`
+      this.line.style.width = `${tableRect.width / scale}px`
+      this.line.style.height = '2px'
     }
     this.plus.hidden = false
+    this.line.hidden = false
+
+    // 加号刚被移到新位置，若鼠标正好落在它周围就直接高亮
+    const nextPlusRect = this.plus.getBoundingClientRect()
+    const reach = 6 * scale
+    this.setPlusActive(
+      x >= nextPlusRect.left - reach &&
+        x <= nextPlusRect.right + reach &&
+        y >= nextPlusRect.top - reach &&
+        y <= nextPlusRect.bottom + reach
+    )
   }
 
   private hidePlus(): void {
+    this.cancelHide()
     this.hoverInsert = null
+    this.setPlusActive(false)
     if (this.plus) this.plus.hidden = true
+    if (this.line) this.line.hidden = true
+  }
+
+  /** 延迟收起加号：留出鼠标从表格移到外侧加号的时间。 */
+  private scheduleHide(): void {
+    if (this.hideTimer !== null) return
+    this.hideTimer = window.setTimeout(() => {
+      this.hideTimer = null
+      this.hidePlus()
+    }, TABLE_PLUS_HIDE_DELAY)
+  }
+
+  private cancelHide(): void {
+    if (this.hideTimer === null) return
+    window.clearTimeout(this.hideTimer)
+    this.hideTimer = null
+  }
+
+  /** 加号与高亮线的强调态：默认灰，鼠标靠近才亮起来。 */
+  private setPlusActive(active: boolean): void {
+    this.plus?.classList.toggle('active', active)
+    this.line?.classList.toggle('active', active)
   }
 
   /** 点击悬浮加号：按它当前的指向插入一行或一列。 */
@@ -436,7 +623,55 @@ export class TableWidget extends WidgetType {
     const target = this.hoverInsert
     this.hidePlus()
     if (!target) return
-    this.mutate(target.kind === 'col' ? 'insert-col' : 'insert-row', target.index)
+    if (this.editing) {
+      this.mutate(target.kind === 'col' ? 'insert-col' : 'insert-row', target.index)
+      return
+    }
+    // 阅读态也能直接插行/插列：改模型并回写，不进入编辑态
+    if (target.kind === 'row') this.insertRowAt(target.index)
+    else this.insertColAt(target.index)
+  }
+
+  /**
+   * 阅读态直接插行：模型改完立即回写文档。
+   * 回写会生成新的 Widget（源码区间变了），旧节点随之被回收。
+   */
+  private insertRowAt(index: number): void {
+    const view = this.view
+    if (!view || this.spec.locked) return
+    const at = Math.max(0, Math.min(this.rows.length, index))
+    this.rows.splice(at, 0, new Array(this.header.length).fill(''))
+    view.dispatch({
+      changes: {
+        from: this.spec.sourcePos,
+        to: this.spec.sourceEnd,
+        insert: serializeTable(this.header, this.rows, this.aligns)
+      }
+    })
+  }
+
+  /**
+   * 阅读态直接插列：表头与所有数据行在同一位置补一个空单元格后整表回写。
+   * 对齐方式沿用左邻列，避免新列把原有对齐打乱。
+   */
+  private insertColAt(index: number): void {
+    const view = this.view
+    if (!view || this.spec.locked) return
+    const at = Math.max(0, Math.min(this.header.length, index))
+    this.header.splice(at, 0, '')
+    this.rows = this.rows.map((row) => {
+      const next = [...row]
+      next.splice(at, 0, '')
+      return next
+    })
+    this.aligns.splice(at, 0, this.aligns[Math.max(0, at - 1)] ?? 'left')
+    view.dispatch({
+      changes: {
+        from: this.spec.sourcePos,
+        to: this.spec.sourceEnd,
+        insert: serializeTable(this.header, this.rows, this.aligns)
+      }
+    })
   }
 
   /** 从阅读态切换到编辑态，并监听组件外的按下事件以便回写。 */

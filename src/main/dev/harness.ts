@@ -324,6 +324,14 @@ export async function runVisualHarness(window: BrowserWindow): Promise<void> {
       }
     }
 
+    // 剪贴板里是否真的有图片：用于验证「复制图片」端到端写入
+    if (process.env.MDIDE_UI_CLIPBOARD_PROBE === '1') {
+      const items = await clipboard.read().catch(() => [] as Electron.ClipboardItem[])
+      const types = items.map((item) => item.types).flat()
+      const hasPng = await clipboard.has('image/png').catch(() => false)
+      logger.info('harness', '剪贴板图片检测', { hasPng, types })
+    }
+
     // 被其他窗口完全遮挡时 capturePage 可能失败：先置顶但不抢焦点
     if (window.isMinimized()) window.restore()
     window.showInactive()

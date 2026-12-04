@@ -13,7 +13,7 @@ import { EditorController } from './createEditor'
 import SelectionMenu from './SelectionMenu.vue'
 import EmojiPicker from './EmojiPicker.vue'
 import { editorApi } from '../lib/editorApi'
-import { imageFileToDataUrl, insertImageElement } from '../lib/actions'
+import { imageFileToDataUrl, insertImageElement, copyImageToClipboard } from '../lib/actions'
 
 type ContextAction =
   | 'mark'
@@ -28,6 +28,35 @@ type ContextAction =
   | 'copy'
   | 'paste'
   | 'selectAll'
+  | 'copyImage'
+  | 'cutImage'
+
+/** 右键点中的图片：地址用于写剪贴板，源码区间用于剪切。 */
+interface MenuImage {
+  src: string
+  from: number
+  to: number
+  block: boolean
+}
+
+/**
+ * 计算剪切独立成行图片时要删掉的区间。
+ * 图片行连同自己的换行一起删；若前后都是空行，再收掉图片前的那条空行，
+ * 避免正文里留下连续两个空行。
+ */
+function blockImageCutRange(text: string, from: number, to: number): { from: number; to: number } {
+  let start = from
+  let end = to
+  if (text[end] === '\n') end += 1
+  else if (start > 0 && text[start - 1] === '\n') start -= 1
+  if (start === 0) return { from: start, to: end }
+  const beforeStart = text.lastIndexOf('\n', start - 2) + 1
+  const beforeLine = text.slice(beforeStart, start)
+  const nextBreak = text.indexOf('\n', end)
+  const nextLine = text.slice(end, nextBreak < 0 ? text.length : nextBreak)
+  if (!beforeLine.trim() && !nextLine.trim()) start = beforeStart
+  return { from: start, to: end }
+}
 
 const emit = defineEmits<{
   scroll: [ratio: number]
@@ -44,7 +73,7 @@ const workspace = useWorkspaceStore()
 const host = ref<HTMLElement | null>(null)
 const controller = shallowRef<EditorController | null>(null)
 const dragging = ref(false)
-const menu = ref<{ x: number; y: number; hasSelection: boolean } | null>(null)
+const menu = ref<{ x: number; y: number; hasSelection: boolean; image: MenuImage | null } | null>(null)
 const emojiPicker = ref<{ from: number; to: number; x: number; y: number } | null>(null)
 let pendingSelection: { from: number; to: number } | null = null
 // 右键按下时浏览器会先把选区收起再抛 contextmenu，这里在 capture 阶段留一份原生快照，
@@ -151,6 +180,13 @@ function previewDocumentImage(event: MouseEvent | KeyboardEvent): void {
   ui.openImage(image.currentSrc || image.src, image.alt || '文稿图片')
 }
 
+/** 源码模式里点悬浮缩略图：同样交给大图预览弹层 */
+function onImagePreview(event: Event): void {
+  const detail = (event as CustomEvent<{ src?: string; alt?: string }>).detail
+  if (!detail?.src) return
+  ui.openImage(detail.src, detail.alt || '文稿图片')
+}
+
 /** 记下按下右键前的原生选区，供 contextmenu 恢复 */
 function rememberNativeSelection(): void {
   const selection = window.getSelection()
@@ -228,10 +264,39 @@ function onEditorCopy(event: ClipboardEvent): void {
   event.clipboardData?.setData('text/html', holder.innerHTML)
 }
 
+/**
+ * 读取右键落点上的图片 Widget。
+ * Widget 在渲染时把源码区间写进 data 属性，这里只做读取与校验，不再回查文档。
+ */
+function imageAt(target: EventTarget | null): MenuImage | null {
+  const element = (target as HTMLElement | null)?.closest<HTMLElement>('.cm-widget-image')
+  if (!element) return null
+  const from = Number(element.dataset.imageFrom)
+  const to = Number(element.dataset.imageTo)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null
+  const img = element.querySelector('img')
+  return {
+    src: img?.currentSrc || img?.src || '',
+    from,
+    to,
+    block: element.dataset.imageBlock === '1'
+  }
+}
+
 function onContextMenu(event: MouseEvent): void {
   const editor = controller.value
   if (!editor || !host.value) return
   event.preventDefault()
+  // 图片有自己的复制/剪切语义，不再按文字选区判断可用性
+  const image = imageAt(event.target)
+  const rect = host.value.getBoundingClientRect()
+  const menuHeight = image ? 96 : 300
+  const x = Math.max(6, Math.min(event.clientX - rect.left, rect.width - 200))
+  const y = Math.max(6, Math.min(event.clientY - rect.top, rect.height - menuHeight))
+  if (image) {
+    menu.value = { x, y, hasSelection: false, image }
+    return
+  }
   let hasSelection: boolean
   if (ui.locked) {
     // 锁定态用原生选区：被右键收起过就先还原，还原失败时用快照文字判定
@@ -244,12 +309,7 @@ function onContextMenu(event: MouseEvent): void {
     if (selection.from !== selection.to) editor.setSelection(selection.from, selection.to)
     hasSelection = selection.from !== selection.to
   }
-  const rect = host.value.getBoundingClientRect()
-  menu.value = {
-    x: Math.max(6, Math.min(event.clientX - rect.left, rect.width - 200)),
-    y: Math.max(6, Math.min(event.clientY - rect.top, rect.height - 300)),
-    hasSelection
-  }
+  menu.value = { x, y, hasSelection, image: null }
 }
 
 function closeMenu(): void {
@@ -346,6 +406,7 @@ function selectRenderedContent(): void {
 
 async function runMenuAction(action: ContextAction): Promise<void> {
   const editor = controller.value
+  const image = menu.value?.image ?? null
   menu.value = null
   if (!editor) return
   switch (action) {
@@ -395,6 +456,22 @@ async function runMenuAction(action: ContextAction): Promise<void> {
     case 'paste': {
       const text = await window.api.app.readClipboardText().catch(() => '')
       if (text) editor.insertText(text)
+      break
+    }
+    case 'copyImage': {
+      if (image) await copyImageToClipboard(image.src)
+      break
+    }
+    case 'cutImage': {
+      if (!image) break
+      // 先写剪贴板再删源码：复制失败时保留图片，避免两边都落空；
+      // 图片本身已失效（没有地址）时只做删除
+      if (image.src && !(await copyImageToClipboard(image.src))) break
+      const text = editor.getText()
+      const range = image.block
+        ? blockImageCutRange(text, image.from, image.to)
+        : { from: image.from, to: image.to }
+      editor.applyEdits([{ ...range, insert: '' }])
       break
     }
   }
@@ -603,6 +680,7 @@ defineExpose({ focus: () => controller.value?.focus() })
     class="editor-host"
     :class="{ 'drag-over': dragging, empty: isEmpty }"
     @moye-outline-jump="onDocumentTocJump"
+    @moye-image-preview="onImagePreview"
     @click.capture="previewDocumentImage"
     @keydown.enter.capture="previewDocumentImage"
     @dragover="onDragOver"
@@ -622,6 +700,7 @@ defineExpose({ focus: () => controller.value?.focus() })
       :y="menu.y"
       :has-selection="menu.hasSelection"
       :locked="ui.locked"
+      :image="Boolean(menu.image)"
       @action="runMenuAction"
       @close="closeMenu"
     />

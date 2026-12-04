@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   collectDataImageRefs,
   collectImageRefs,
+  findDataImages,
   isLocalImageRef,
   rewriteImageRefs,
   toSafeZipPath
@@ -55,6 +56,29 @@ describe('collectDataImageRefs', () => {
       ['data:image/png;base64,AAAA', './assets/a1.png'],
       ['data:image/jpeg;base64,BBBB', './assets/b2.jpg']
     ]))).toBe('![一](./assets/a1.png) 与 ![二](./assets/b2.jpg)')
+  })
+})
+
+describe('findDataImages', () => {
+  it('locates inline base64 images and their fold range', () => {
+    const text = '前言 ![示意图](data:image/png;base64,AAAA) 结尾'
+    const [hit] = findDataImages(text)
+    expect(hit).toBeDefined()
+    expect(hit.alt).toBe('示意图')
+    expect(hit.url).toBe('data:image/png;base64,AAAA')
+    expect(text.slice(hit.from, hit.to)).toBe('![示意图](data:image/png;base64,AAAA)')
+    expect(text.slice(hit.foldFrom, hit.foldTo)).toBe('(data:image/png;base64,AAAA)')
+  })
+
+  it('leaves normal and remote images alone', () => {
+    expect(findDataImages('![A](./assets/a.png)')).toEqual([])
+    expect(findDataImages('![B](https://example.com/b.png)')).toEqual([])
+    expect(findDataImages('纯文本')).toEqual([])
+  })
+
+  it('finds several inline images in one line', () => {
+    const text = '![一](data:image/png;base64,AA) 与 ![二](data:image/jpeg;base64,BB)'
+    expect(findDataImages(text).map((item) => item.alt)).toEqual(['一', '二'])
   })
 })
 

@@ -688,6 +688,122 @@
   color: var(--muted);
   margin-top: 6px;
   font-family: var(--ui-font);
+  cursor: text;
+  user-select: none;
+}
+
+.cm-widget-image .caption:hover {
+  color: var(--text);
+}
+
+/* 没有说明时不占视线：悬停图片才浮出「添加图片说明」 */
+.cm-widget-image .caption.empty {
+  opacity: 0;
+}
+
+.cm-widget-image:hover .caption.empty {
+  opacity: 0.55;
+}
+
+.cm-widget-image .caption-input {
+  width: 190px;
+  max-width: 70%;
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  outline: none;
+}
+
+/* 源码模式：base64 展开后贴在行首的「收起」按钮 */
+.cm-image-collapse {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--side));
+  color: var(--accent);
+  font: 10px/1.5 var(--ui-font);
+  vertical-align: 1px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cm-image-collapse:hover {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--side));
+}
+
+/* 源码模式：base64 折叠成的标记，以及悬浮预览 */
+.cm-editor .cm-foldPlaceholder {
+  margin: 0 2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--side);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+
+.cm-editor .cm-foldPlaceholder:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.cm-tooltip:has(.cm-image-hover) {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow-strong);
+  overflow: hidden;
+  /* 压在放大预览的遮罩（z-index 90）下面，点开大图时不会浮在弹层之上 */
+  z-index: 84;
+}
+
+.cm-image-hover {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  max-width: 280px;
+  cursor: zoom-in;
+}
+
+.cm-image-hover img {
+  display: block;
+  max-width: 264px;
+  max-height: 200px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--side);
+  transition: filter 0.15s ease;
+}
+
+.cm-image-hover:hover img {
+  filter: brightness(1.06);
+}
+
+.cm-image-hover span {
+  max-width: 264px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .cm-widget-image .broken {
@@ -757,7 +873,8 @@
 }
 
 .table-editor-bar[hidden],
-.table-insert[hidden] {
+.table-insert[hidden],
+.table-insert-line[hidden] {
   display: none;
 }
 
@@ -768,28 +885,56 @@
   margin-inline: -10px;
 }
 
+/* 编辑态给列插入加号让出位置：工具条下方留够一个圆圈的宽度 */
+.cm-widget-table.editing .table-editor-bar {
+  margin-bottom: 26px;
+}
+
+/* 插入位置高亮线：横线标行、竖线标列；默认淡，鼠标靠近加号时转强调色 */
+.table-insert-line {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 42%, transparent);
+  transition: background 0.15s ease;
+}
+
+.table-insert-line.active {
+  background: var(--accent);
+}
+
+/* 悬浮加号：实心圆 + 加号，浮在表格外侧（尺寸与 TABLE_PLUS_SIZE 对应）。
+   默认灰色，鼠标移到圆圈周围才转为强调色 */
 .table-insert {
   position: absolute;
   z-index: 4;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   padding: 0 0 1px;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: 0;
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--card);
-  color: var(--accent);
-  font: 600 13px/1 var(--ui-font);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  background: color-mix(in srgb, var(--muted) 42%, var(--page));
+  /* 深色主题的 page 是深色，用 --page 让加号自动变成深色，两边都有对比 */
+  color: var(--page);
+  font: 600 15px/1 var(--ui-font);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
   cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
 }
 
-.table-insert:hover {
+.table-insert:hover,
+.table-insert.active {
   background: var(--accent);
-  border-color: var(--accent);
-  color: var(--page);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 38%, transparent);
+  transform: scale(1.08);
 }
 
 .table-editor-bar button {
@@ -835,6 +980,8 @@
   border-bottom: 1px solid var(--line);
   text-align: left;
   min-width: 90px;
+  /* 空单元格没有行盒会塌成一条细边，给个下限让新增的空行也保持正常行高 */
+  height: 30px;
 }
 
 .cm-widget-table th {

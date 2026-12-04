@@ -51,6 +51,7 @@ const api: DesktopAPI = {
     chooseDirectory: (title) => invoke(IPC.app.chooseDirectory, title),
     readClipboardText: () => invoke(IPC.app.readClipboardText),
     writeClipboardText: (text) => invoke(IPC.app.writeClipboardText, text),
+    writeClipboardImage: (src) => invoke(IPC.app.writeClipboardImage, src),
     pathForFile: (file) =>
       webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
     resolveClose: (action, remember) => invoke(IPC.app.resolveClose, action, remember)

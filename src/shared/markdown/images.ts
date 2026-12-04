@@ -19,6 +19,44 @@ export function collectDataImageRefs(markdown: string): string[] {
   return [...refs]
 }
 
+/** 一行内 base64 图片的定位结果，供源码模式折叠与悬浮预览使用。 */
+export interface DataImageMatch {
+  /** 整个 `![alt](url)` 在行内的起点。 */
+  from: number
+  /** 整个 `![alt](url)` 在行内的终点（不含）。 */
+  to: number
+  /** 方括号里的说明文字。 */
+  alt: string
+  /** 括号里的 data URL。 */
+  url: string
+  /** 折叠区间：`(` 到 `)`（含），折叠后只剩 ![alt]。 */
+  foldFrom: number
+  foldTo: number
+}
+
+/**
+ * 找出文本里所有内联 base64 图片；只认 data:image 地址，
+ * 普通相对路径或远程图片仍然保持源码原样，避免源码模式里遍地折叠。
+ */
+export function findDataImages(text: string): DataImageMatch[] {
+  if (!text.includes('data:image/')) return []
+  const result: DataImageMatch[] = []
+  for (const match of text.matchAll(IMAGE_REF)) {
+    const url = match[2]
+    if (!/^data:image\//i.test(url)) continue
+    const start = match.index ?? 0
+    result.push({
+      from: start,
+      to: start + match[0].length,
+      alt: match[1].slice(2, -2),
+      url,
+      foldFrom: start + match[1].length - 1,
+      foldTo: start + match[0].length
+    })
+  }
+  return result
+}
+
 /** 远程地址、data URL、自定义协议与纯锚点不参与打包 */
 export function isLocalImageRef(src: string): boolean {
   const value = src.trim().replace(/^<|>$/g, '')

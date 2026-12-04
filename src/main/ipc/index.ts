@@ -4,7 +4,7 @@
  */
 
 import { isAbsolute, resolve } from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { NewDocumentInput, StyleProfileInput } from '@shared/ipc'
 import type {
@@ -180,6 +180,14 @@ export function registerIpc(context: IpcContext): void {
 
   handle(IPC.app.writeClipboardText, async (text) => {
     await clipboard.writeText(asString(text, '剪贴板文本'))
+  })
+
+  // 复制正文/预览里的图片：主进程负责把地址读成位图，渲染端不接触磁盘
+  handle(IPC.app.writeClipboardImage, async (src) => {
+    const image = await context.media.imageForClipboard(asString(src, '图片地址'))
+    // 统一转成 PNG 再写剪贴板：webp/avif 等格式系统剪贴板未必认得
+    const png = image.toPNG()
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })])
   })
 
   handle(IPC.app.resolveClose, async (action, remember) => {

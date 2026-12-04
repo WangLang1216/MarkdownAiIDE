@@ -61,6 +61,7 @@ export const IPC = {
     chooseDirectory: 'app:choose-directory',
     readClipboardText: 'app:read-clipboard-text',
     writeClipboardText: 'app:write-clipboard-text',
+    writeClipboardImage: 'app:write-clipboard-image',
     resolveClose: 'app:resolve-close'
   },
   documents: {
@@ -340,6 +341,11 @@ export interface DesktopAPI {
     readClipboardText(): Promise<string>
     /** 写入纯文本剪贴板；用于锁定阅读态的复制菜单，避免受页面焦点限制 */
     writeClipboardText(text: string): Promise<void>
+    /**
+     * 把图片写入系统剪贴板（位图）。
+     * src 支持 data:、mdres:// 与 http(s)；编辑器与预览的「复制图片」共用这一条通道。
+     */
+    writeClipboardImage(src: string): Promise<void>
     /** 取拖入文件的本地绝对路径；Electron 已移除 File.path，改由 webUtils 解析 */
     pathForFile(file: unknown): string
     /** 关闭窗口时用户的选择：最小化到托盘或退出；remember 为 true 时写入设置 */

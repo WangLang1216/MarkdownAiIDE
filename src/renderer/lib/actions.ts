@@ -90,6 +90,26 @@ export function imageFileToDataUrl(file: File): Promise<string> {
   })
 }
 
+/**
+ * 把图片写入系统剪贴板，供编辑区与预览的「复制图片」共用。
+ * 返回是否成功：剪切要先复制成功再删源码，避免图片既没进剪贴板又从正文消失。
+ */
+export async function copyImageToClipboard(src: string): Promise<boolean> {
+  const ui = useUiStore()
+  if (!src) {
+    ui.toast('没有可复制的图片', 'warning')
+    return false
+  }
+  try {
+    await window.api.app.writeClipboardImage(src)
+    ui.toast('图片已复制到剪贴板', 'success', 1800)
+    return true
+  } catch (error) {
+    ui.toast((error as Error).message || '复制图片失败', 'error')
+    return false
+  }
+}
+
 /** 元素面板「图片」：未保存文稿先内嵌 base64，已保存文稿复制到资源目录后插入相对路径 */
 export async function insertImageElement(): Promise<void> {
   const documents = useDocumentsStore()

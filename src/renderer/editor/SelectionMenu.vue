@@ -18,6 +18,8 @@ type MenuAction =
   | 'copy'
   | 'paste'
   | 'selectAll'
+  | 'copyImage'
+  | 'cutImage'
 
 interface MenuItem {
   id: MenuAction | 'sep'
@@ -26,10 +28,17 @@ interface MenuItem {
   needSelection?: boolean
 }
 
-const props = defineProps<{ x: number; y: number; hasSelection: boolean; locked?: boolean }>()
+const props = defineProps<{
+  x: number
+  y: number
+  hasSelection: boolean
+  locked?: boolean
+  /** 右键点在图片 Widget 上：只给图片自己的复制/剪切，不显示文字排版项 */
+  image?: boolean
+}>()
 defineEmits<{ action: [id: MenuAction]; close: [] }>()
 
-const groups: MenuItem[][] = [
+const textGroups: MenuItem[][] = [
   [
     { id: 'bold', label: '加粗', shortcut: 'Ctrl B', needSelection: true },
     { id: 'italic', label: '斜体', shortcut: 'Ctrl I', needSelection: true },
@@ -50,13 +59,22 @@ const groups: MenuItem[][] = [
   ]
 ]
 
-const visibleGroups = computed(() =>
-  groups
+const visibleGroups = computed<MenuItem[][]>(() => {
+  if (props.image) {
+    return [
+      [
+        { id: 'copyImage', label: '复制图片' },
+        // 锁定态只读：图片可以复制，但不能从正文里剪走
+        ...(props.locked ? [] : [{ id: 'cutImage' as const, label: '剪切图片' }])
+      ]
+    ]
+  }
+  return textGroups
     .map((group) =>
       props.locked ? group.filter((item) => item.id === 'copy' || item.id === 'selectAll') : group
     )
     .filter((group) => group.length > 0)
-)
+})
 
 function disabled(item: MenuItem): boolean {
   return Boolean(item.needSelection) && !props.hasSelection
@@ -86,7 +104,7 @@ function disabled(item: MenuItem): boolean {
         <small v-if="item.shortcut">{{ item.shortcut }}</small>
       </button>
     </template>
-    <span v-if="locked" class="locked-hint">页面已锁定，解锁后可编辑</span>
+    <span v-if="locked && !image" class="locked-hint">页面已锁定，解锁后可编辑</span>
   </div>
 </template>
 
