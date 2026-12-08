@@ -62,7 +62,9 @@ export const IPC = {
     readClipboardText: 'app:read-clipboard-text',
     writeClipboardText: 'app:write-clipboard-text',
     writeClipboardImage: 'app:write-clipboard-image',
-    resolveClose: 'app:resolve-close'
+    resolveClose: 'app:resolve-close',
+    /** 渲染进程初始化完成（事件订阅已就绪），主进程收到后补发外部打开请求 */
+    rendererReady: 'app:renderer-ready'
   },
   documents: {
     openDialog: 'documents:open-dialog',
@@ -350,6 +352,8 @@ export interface DesktopAPI {
     pathForFile(file: unknown): string
     /** 关闭窗口时用户的选择：最小化到托盘或退出；remember 为 true 时写入设置 */
     resolveClose(action: 'tray' | 'quit', remember: boolean): Promise<void>
+    /** 通知主进程：渲染进程已订阅全部事件，可以投递外部打开的文稿 */
+    rendererReady(): void
   }
   /** 文稿打开、编辑同步、保存、冲突和草稿恢复能力。 */
   documents: {

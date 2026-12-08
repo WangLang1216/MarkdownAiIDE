@@ -3,9 +3,9 @@
  * 长任务不阻塞事件循环；所有子服务共享同一个 userData 目录与授权模型。
  */
 
-import { stat } from 'node:fs/promises'
 import { app, BrowserWindow, Menu, Notification, Tray, nativeImage, shell } from 'electron'
 import { IPC } from '@shared/ipc'
+import { createLaunchQueue, resolveLaunchFile } from './app/launch'
 import { appIconPath } from './app/icon'
 import { UpdateService } from './app/updates'
 import { appPaths, configureCacheDir, configureDemoWorkspace, ensureAppDirectories } from './utils/paths'
@@ -73,6 +73,31 @@ let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 /** 关闭询问与“退出”路径需要绕开 close 拦截 */
 const closeState = { allow: false }
+/** 文稿服务在 bootstrap 中间才装配完成，第二实例可能更早到达 */
+let documentsService: DocumentService | null = null
+/** 「上次打开」列表的落盘动作，装配完成后由 bootstrap 注入 */
+let persistOpenFiles: (() => Promise<void>) | null = null
+
+/**
+ * 桌面双击 / 命令行 / 第二实例统一走这个队列：
+ * 先打开文稿，再等渲染进程能接收时补发激活事件。
+ */
+const launchQueue = createLaunchQueue({
+  documents: () => documentsService,
+  deliver: (snapshot) => {
+    const window = mainWindow
+    if (!window || window.isDestroyed() || window.webContents.isLoading()) return false
+    window.webContents.send(IPC.events.documentOpened, snapshot)
+    return true
+  },
+  afterOpen: () => persistOpenFiles?.() ?? Promise.resolve(),
+  onError: (path, error) => {
+    logger.warn('app', '打开外部文稿失败', {
+      path,
+      message: error instanceof Error ? error.message : String(error)
+    })
+  }
+})
 
 function showMainWindow(): void {
   if (!mainWindow) return
@@ -143,6 +168,7 @@ async function bootstrap(): Promise<void> {
   const workspace = new WorkspaceService()
   const bridge = new EditorBridge()
   const documents = new DocumentService(workspace, bridge, settings)
+  documentsService = documents
   const attachments = new AttachmentService()
   await attachments.load()
   const references = new ReferenceService(documents, workspace, attachments)
@@ -181,7 +207,7 @@ async function bootstrap(): Promise<void> {
   createTray()
 
   /** 记录当前打开的文稿，供下次启动恢复 */
-  const persistOpenFiles = async (): Promise<void> => {
+  const persistOpenFilesTask = async (): Promise<void> => {
     const paths = documents
       .listOpen()
       .filter((item) => item.attached)
@@ -189,6 +215,10 @@ async function bootstrap(): Promise<void> {
       .filter((path): path is string => Boolean(path))
     await settings.setOpenFiles(paths)
   }
+  persistOpenFiles = persistOpenFilesTask
+  // 第二实例可能早于服务装配到达：会话恢复与窗口都就绪后再补一次，
+  // 这样外部打开的文稿一定排在恢复的文稿之后，成为「最后打开的一份」
+  launchQueue.flush()
 
   mainWindow.on('close', (event) => {
     if (closeState.allow) return
@@ -198,25 +228,24 @@ async function bootstrap(): Promise<void> {
       // 先落盘打开列表，再真正退出
       event.preventDefault()
       closeState.allow = true
-      void persistOpenFiles().finally(() => app.quit())
+      void persistOpenFilesTask().finally(() => app.quit())
       return
     }
     event.preventDefault()
     if (action === 'tray') {
-      void persistOpenFiles()
+      void persistOpenFilesTask()
       hideToTray()
       return
     }
     mainWindow?.webContents.send(IPC.events.closeRequested)
   })
 
-  ;(globalThis as { __moyeDocuments?: DocumentService }).__moyeDocuments = documents
   const updates = new UpdateService(settings, (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.events.updateChanged, state)
   })
   const prepareUpdate = async (): Promise<void> => {
     await documents.preserveUpdateSession(app.getVersion())
-    await persistOpenFiles()
+    await persistOpenFilesTask()
   }
   const onQuitForUpdate = (event: Electron.Event): void => {
     if (!updates.readyForAutomaticInstall || !mainWindow || mainWindow.isDestroyed()) return
@@ -262,7 +291,7 @@ async function bootstrap(): Promise<void> {
           const next = await settings.update({ appBehavior: { closeAction: action } })
           mainWindow?.webContents.send(IPC.events.settingsChanged, next)
         }
-        await persistOpenFiles()
+        await persistOpenFilesTask()
         if (action === 'tray') {
           hideToTray()
           return
@@ -270,7 +299,9 @@ async function bootstrap(): Promise<void> {
         closeState.allow = true
         app.quit()
       },
-      persistOpenFiles
+      persistOpenFiles: persistOpenFilesTask,
+      // 渲染进程订阅完成后补发排队中的「双击打开」文稿
+      rendererReady: () => launchQueue.markReady()
     }
   }
   registerIpc(context)
@@ -329,9 +360,10 @@ async function bootstrap(): Promise<void> {
     if (mainWindow) void runVisualHarness(mainWindow)
   })
 
-  // 系统“用小彭友打开”或命令行传入的文档
+  // 系统“用小彭友打开”或命令行传入的文档：
+  // 先打开并排队，渲染进程订阅完成后再补发激活事件（见 launchQueue）
   const launchFile = await resolveLaunchFile(process.argv)
-  if (launchFile) await openLaunchFile(launchFile, documents)
+  if (launchFile) launchQueue.offer(launchFile)
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -370,30 +402,6 @@ async function seedProviderFromEnv(providers: ProviderService): Promise<void> {
     logger.info('provider', '已注入测试配置', { providerId: saved.providerId, model: saved.model })
   } catch (error) {
     logger.warn('provider', '注入测试配置失败', {
-      message: error instanceof Error ? error.message : String(error)
-    })
-  }
-}
-
-/** 从命令行参数中提取待打开的 Markdown 文件 */
-async function resolveLaunchFile(argv: string[]): Promise<string | null> {
-  for (const arg of argv.slice(1)) {
-    if (!arg || arg.startsWith('-') || arg === '.') continue
-    if (!/\.(md|markdown|txt)$/i.test(arg)) continue
-    const info = await stat(arg).catch(() => null)
-    if (info?.isFile()) return arg
-  }
-  return null
-}
-
-async function openLaunchFile(path: string, documents: DocumentService): Promise<void> {
-  try {
-    const snapshot = await documents.openPath(path, true)
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('event:document-opened', snapshot)
-    }
-  } catch (error) {
-    logger.warn('app', '打开命令行文档失败', {
       message: error instanceof Error ? error.message : String(error)
     })
   }
@@ -506,20 +514,17 @@ if (gotLock) {
     })
 }
 
+// 第二实例（用户已在托盘/后台运行时再次双击文件）：
+// 窗口或服务可能还没装配完成，一律进队列，避免这次打开被直接丢弃
 app.on('second-instance', (_event, argv) => {
-  if (!mainWindow) return
   showMainWindow()
-  void resolveLaunchFile(argv).then((file) => {
-    if (!file) return
-    const documentsService = (globalThis as { __moyeDocuments?: DocumentService }).__moyeDocuments
-    if (documentsService) void openLaunchFile(file, documentsService)
-  })
+  void launchQueue.offerArgv(argv)
 })
 
 app.on('open-file', (event, path) => {
   event.preventDefault()
-  const documentsService = (globalThis as { __moyeDocuments?: DocumentService }).__moyeDocuments
-  if (documentsService) void openLaunchFile(path, documentsService)
+  showMainWindow()
+  launchQueue.offer(path)
 })
 
 app.on('window-all-closed', () => {

@@ -266,6 +266,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (active) activeId.value = active.workspaceId
   }
 
+  /**
+   * 外部打开（双击文件、第二实例）后在侧栏定位文稿：
+   * 切到它所属的工作目录，并把目录逐级展开到该文件。
+   * 工作区之外的文稿不会出现在树里，这里只负责已登记目录内的文件。
+   */
+  function revealDocument(workspaceId: string | null, relativePath: string | null): void {
+    if (!workspaceId || !relativePath) return
+    if (!roots.value.some((entry) => entry.workspace.workspaceId === workspaceId)) return
+    void setActiveRoot(workspaceId)
+    expandTo(workspaceId, relativePath)
+  }
+
   /** 折叠/展开某个工作目录的整棵树 */
   function toggleRoot(workspaceId: string): void {
     const next = new Set(collapsedRoots.value)
@@ -466,6 +478,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     addRootDialog,
     removeRoot,
     setActiveRoot,
+    revealDocument,
     toggleRoot,
     toggle,
     isExpanded,

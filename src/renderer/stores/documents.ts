@@ -101,8 +101,12 @@ export const useDocumentsStore = defineStore('documents', () => {
         window.api.documents.listOpen(),
         window.api.documents.recoveryList()
       ])
+      // 若外部打开的事件已经先到并激活了文稿，就不能被恢复列表顶掉；
+      // 否则默认激活最后打开的一份（list-open 按打开顺序返回，与「双击打开」一致），
+      // 避免回落到上次会话的第一篇。
+      const pushed = activeId.value
       for (const snapshot of open) upsert(snapshot, false)
-      activeId.value = open[0]?.documentId ?? null
+      if (!pushed) activeId.value = open[open.length - 1]?.documentId ?? null
       recoveries.value = recoveryEntries
     } finally {
       loading.value = false

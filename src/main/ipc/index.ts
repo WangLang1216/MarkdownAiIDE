@@ -71,6 +71,8 @@ export interface IpcContext {
   lifecycle: {
     resolveClose(action: 'tray' | 'quit', remember: boolean): Promise<void>
     persistOpenFiles(): Promise<void>
+    /** 渲染进程已就绪，可以投递排队中的外部打开文稿 */
+    rendererReady(): void
   }
 }
 
@@ -193,6 +195,12 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.app.resolveClose, async (action, remember) => {
     const choice = action === 'tray' ? 'tray' : 'quit'
     await context.lifecycle.resolveClose(choice, Boolean(remember))
+  })
+
+  // 渲染进程订阅完事件后才会发这条消息：此前排队的「双击打开」文稿在此刻补发
+  ipcMain.on(IPC.app.rendererReady, (event) => {
+    if (!trusted(event)) return
+    context.lifecycle.rendererReady()
   })
 
   /* ----------------------------- documents ---------------------------- */

@@ -65,7 +65,11 @@ function subscribe(): void {
     window.api.on.agentEvent((event) => agent.handleEvent(event)),
     window.api.on.documentChanged((event) => documents.applySnapshot(event.snapshot, event.origin)),
     window.api.on.documentConflict((event) => documents.setConflict(event.conflict)),
-    window.api.on.documentOpened((snapshot) => documents.upsertFromOutside(snapshot)),
+    window.api.on.documentOpened((snapshot) => {
+      // 外部打开（双击文件、第二实例）必须立刻成为当前文稿，并让侧栏定位到它
+      documents.upsertFromOutside(snapshot)
+      workspace.revealDocument(snapshot.workspaceId, snapshot.relativePath)
+    }),
     window.api.on.settingsChanged((next) => {
       settings.settings = next
       settings.apply()
@@ -148,8 +152,13 @@ onMounted(async () => {
   settings.initSystemTheme()
   try {
     await settings.load()
-    await Promise.all([agent.hydrate(), workspace.load(), documents.hydrate()])
+    // 先订阅再加载状态：冷启动时主进程可能正在把「双击打开」的文稿推过来，
+    // 订阅晚了这条事件会丢，界面就停在上次会话的文稿上。
     subscribe()
+    await documents.hydrate()
+    await Promise.all([agent.hydrate(), workspace.load()])
+    // 通知主进程可以投递排队中的外部打开请求
+    window.api.app.rendererReady()
     void window.api.update.state().then((state) => { updates.state = state }).catch(() => undefined)
     window.addEventListener('keydown', onKeydown)
     ready.value = true

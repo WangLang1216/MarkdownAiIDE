@@ -54,7 +54,8 @@ const api: DesktopAPI = {
     writeClipboardImage: (src) => invoke(IPC.app.writeClipboardImage, src),
     pathForFile: (file) =>
       webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
-    resolveClose: (action, remember) => invoke(IPC.app.resolveClose, action, remember)
+    resolveClose: (action, remember) => invoke(IPC.app.resolveClose, action, remember),
+    rendererReady: () => ipcRenderer.send(IPC.app.rendererReady)
   },
   documents: {
     openDialog: () => invoke(IPC.documents.openDialog),
