@@ -4,6 +4,9 @@
   padding: 26px 35px 80px;
   margin: 0 auto;
   font: var(--article-size) / var(--article-line) var(--article-font);
+  /* Georgia 一类字体默认用旧式数字：3/4/5/7/9 会落到基线以下、1/2/0 只有 x 高度，
+     看起来像“小数点后的数字变小了”。统一改用等高数字，版本号才和正文一样齐。 */
+  font-variant-numeric: lining-nums;
   color: var(--text);
   outline: none;
   word-break: break-word;
@@ -346,6 +349,8 @@
   color: var(--text);
   font-family: var(--article-font);
   font-size: var(--article-size);
+  /* 与 .markdown-body 保持一致：编辑区也用等高数字，版本号不会“掉”到基线下面 */
+  font-variant-numeric: lining-nums;
 }
 
 .cm-editor.cm-focused {

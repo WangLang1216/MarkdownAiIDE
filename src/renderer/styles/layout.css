@@ -1285,9 +1285,13 @@
 .formatbar {
   /* 顶栏元素条会随窗口宽度换行：高度交给内容，不再固定 44px */
   min-height: 44px;
-  /* 三栏栅格：左右两列等宽，元素条才能相对整条工具栏真正居中 */
+  /*
+   * 三栏栅格：左右两列等宽，元素条才能相对整条工具栏真正居中。
+   * 右列保底 max-content：锁定徽标与保存状态不可再压缩，宽度不够时让中间元素条
+   * 先换行，否则尾部内容会越过列边界向左溢出、压住元素条的撤销/重做。
+   */
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   padding: 5px 14px;
   gap: 12px;
