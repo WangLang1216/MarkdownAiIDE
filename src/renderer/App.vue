@@ -117,9 +117,6 @@ function onKeydown(event: KeyboardEvent): void {
   } else if (key === 'f' && !event.shiftKey) {
     event.preventDefault()
     if (documents.activeTab) ui.findOpen = true
-  } else if (key === 'k') {
-    event.preventDefault()
-    window.dispatchEvent(new CustomEvent('focus-element-search'))
   } else if (key === 'b') {
     event.preventDefault()
     editorApi.current?.wrapSelection('bold')

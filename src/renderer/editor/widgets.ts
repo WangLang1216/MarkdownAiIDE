@@ -1169,6 +1169,12 @@ export class TocWidget extends WidgetType {
       const link = document.createElement('a')
       link.textContent = entry.text
       link.href = '#'
+      // 按下就吞掉事件：否则 CodeMirror 会把光标放进目录块，卡片当场被替换成 [TOC] 源码，
+      // 链接节点随之销毁、click 根本不会到达，表现为「点了没反应还翻出源码」。
+      link.addEventListener('mousedown', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      })
       link.addEventListener('click', (event) => {
         event.preventDefault()
         event.stopPropagation()

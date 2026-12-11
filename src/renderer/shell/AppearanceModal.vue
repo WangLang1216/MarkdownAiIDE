@@ -4,7 +4,13 @@
  */
 import { computed, ref } from 'vue'
 import type { ThemeCompatibilityReport, ThemeMode } from '@shared/types'
+import { MD_FILE_ICONS } from '@shared/fileIcon'
 import { docThemePreset } from '@shared/docTheme'
+import pageMarkdownIcon from '../../../resources/md-icons/page-markdown.svg'
+import pageLinesIcon from '../../../resources/md-icons/page-lines.svg'
+import pageHeadingIcon from '../../../resources/md-icons/page-heading.svg'
+import badgeMIcon from '../../../resources/md-icons/badge-m.svg'
+import pageOutlineIcon from '../../../resources/md-icons/page-outline.svg'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import Icon from '../components/Icon.vue'
@@ -16,15 +22,31 @@ const importReport = ref<ThemeCompatibilityReport | null>(null)
 const importedThemeId = ref<string | null>(null)
 const importing = ref(false)
 
+/** 文稿图标预览：直接复用生成 .ico 的那份 SVG，避免界面和资源管理器显示两套图 */
+const fileIconPreview: Record<string, string> = {
+  'page-markdown': pageMarkdownIcon,
+  'page-lines': pageLinesIcon,
+  'page-heading': pageHeadingIcon,
+  'badge-m': badgeMIcon,
+  'page-outline': pageOutlineIcon
+}
+const applyingIcon = ref<string | null>(null)
+
 const fontOptions = [
-  { value: 'sans', label: '默认无衬线' }, { value: 'serif', label: '默认衬线' },
-  { value: 'mono', label: '等宽' }, { value: 'yahei', label: '微软雅黑' },
-  { value: 'simsun', label: '宋体' }, { value: 'kaiti', label: '楷体' },
-  { value: 'simhei', label: '黑体' }, { value: 'fangsong', label: '仿宋' }
+  { value: 'sans', label: '默认无衬线' },
+  { value: 'serif', label: '默认衬线' },
+  { value: 'mono', label: '等宽' },
+  { value: 'yahei', label: '微软雅黑' },
+  { value: 'simsun', label: '宋体' },
+  { value: 'kaiti', label: '楷体' },
+  { value: 'simhei', label: '黑体' },
+  { value: 'fangsong', label: '仿宋' }
 ] satisfies Array<{ value: typeof typography.value.fontFamily; label: string }>
 
 const closeOptions = [
-  { value: 'ask', label: '每次询问' }, { value: 'tray', label: '最小化到托盘' }, { value: 'quit', label: '退出程序' }
+  { value: 'ask', label: '每次询问' },
+  { value: 'tray', label: '最小化到托盘' },
+  { value: 'quit', label: '退出程序' }
 ] satisfies Array<{ value: typeof behaviorSettings.value.closeAction; label: string }>
 
 const pageSizeOptions = [
@@ -60,6 +82,25 @@ const behaviorSettings = computed(() => settings.settings.appBehavior)
 
 async function setThemeMode(mode: ThemeMode): Promise<void> {
   await settings.update({ appearance: { themeMode: mode } })
+}
+
+/**
+ * 换资源管理器里的 .md 图标：先存设置，再让主进程写关联图标。
+ * 写入失败（.md 被别的程序接管、开发模式、非 Windows）时，设置仍然保留，
+ * 只是把原因如实告诉用户，避免「点了没反应」。
+ */
+async function chooseFileIcon(id: string): Promise<void> {
+  if (applyingIcon.value) return
+  applyingIcon.value = id
+  try {
+    await settings.update({ fileIcon: { id } })
+    const result = await window.api.app.applyFileIcon(id)
+    ui.toast(result.message, result.ok ? 'success' : 'warning', 5200)
+  } catch (error) {
+    ui.toast((error as Error).message || '切换文稿图标失败', 'error')
+  } finally {
+    applyingIcon.value = null
+  }
 }
 
 async function chooseTheme(themeId: string): Promise<void> {
@@ -174,6 +215,26 @@ async function resetDemoWorkspaceDir(): Promise<void> {
         </button>
       </div>
 
+      <div class="settings-label">文稿图标<span>只换资源管理器里的 .md 图标，软件图标保持不动</span></div>
+      <div class="file-icons">
+        <button
+          v-for="option in MD_FILE_ICONS"
+          :key="option.id"
+          class="file-icon"
+          :class="{ active: settings.settings.fileIcon.id === option.id }"
+          :title="option.hint"
+          :disabled="applyingIcon === option.id"
+          @click="chooseFileIcon(option.id)"
+        >
+          <img :src="fileIconPreview[option.id]" :alt="option.name" draggable="false" />
+          <span>{{ option.name }} <Icon name="check-circle" :size="12" /></span>
+        </button>
+      </div>
+      <p class="file-icon-note">
+        默认「折角文稿」，与软件图标（白底 A）区分开；系统会缓存文件图标，切换后若资源管理器没立刻刷新，
+        关掉它重新打开即可。
+      </p>
+
       <div class="settings-label">文稿样式<span>仅影响编辑正文、预览与导出</span></div>
       <div class="doc-themes">
         <button
@@ -239,8 +300,13 @@ async function resetDemoWorkspaceDir(): Promise<void> {
       <div class="setting-grid">
         <div class="field">
           <label for="body-font">正文字体</label>
-          <PickerSelect id="body-font" heading="正文字体" :model-value="typography.fontFamily" :options="fontOptions"
-            @update:model-value="patchTypography({ fontFamily: $event })" />
+          <PickerSelect
+            id="body-font"
+            heading="正文字体"
+            :model-value="typography.fontFamily"
+            :options="fontOptions"
+            @update:model-value="patchTypography({ fontFamily: $event })"
+          />
           <small v-if="themeFontNote" class="field-hint">{{ themeFontNote }}</small>
         </div>
         <div class="field">
@@ -257,10 +323,19 @@ async function resetDemoWorkspaceDir(): Promise<void> {
         <div class="field">
           <label>行距 {{ typography.lineHeight.toFixed(2) }}</label>
           <div class="segmented">
-            <button v-for="preset in [{ label: '紧凑', value: 1.7 }, { label: '默认', value: 2.05 }, { label: '宽松', value: 2.35 }]"
-              :key="preset.value" :class="{ active: typography.lineHeight === preset.value }"
+            <button
+              v-for="preset in [
+                { label: '紧凑', value: 1.7 },
+                { label: '默认', value: 2.05 },
+                { label: '宽松', value: 2.35 }
+              ]"
+              :key="preset.value"
+              :class="{ active: typography.lineHeight === preset.value }"
               :aria-pressed="typography.lineHeight === preset.value"
-              @click="patchTypography({ lineHeight: preset.value })">{{ preset.label }}</button>
+              @click="patchTypography({ lineHeight: preset.value })"
+            >
+              {{ preset.label }}
+            </button>
           </div>
           <input
             type="range"
@@ -337,7 +412,8 @@ async function resetDemoWorkspaceDir(): Promise<void> {
             :checked="prediction.auto"
             @change="patchPrediction({ auto: ($event.target as HTMLInputElement).checked })"
           />
-          自动预测（默认开启，停顿 {{ prediction.debounceMs }}ms，每分钟最多 {{ prediction.maxPerMinute }} 次）
+          自动预测（默认开启，停顿 {{ prediction.debounceMs }}ms，每分钟最多
+          {{ prediction.maxPerMinute }} 次）
         </label>
       </div>
 
@@ -345,8 +421,13 @@ async function resetDemoWorkspaceDir(): Promise<void> {
       <div class="setting-grid">
         <div class="field">
           <label for="close-action">关闭窗口时</label>
-          <PickerSelect id="close-action" heading="关闭窗口时" :model-value="behaviorSettings.closeAction" :options="closeOptions"
-            @update:model-value="patchBehavior({ closeAction: $event })" />
+          <PickerSelect
+            id="close-action"
+            heading="关闭窗口时"
+            :model-value="behaviorSettings.closeAction"
+            :options="closeOptions"
+            @update:model-value="patchBehavior({ closeAction: $event })"
+          />
           <small class="field-hint">选择“每次询问”时，可在弹窗里勾选不再提示</small>
         </div>
         <div class="field">
@@ -365,8 +446,11 @@ async function resetDemoWorkspaceDir(): Promise<void> {
 
       <div class="settings-label">软件更新</div>
       <label class="checkbox">
-        <input type="checkbox" :checked="behaviorSettings.autoUpdate"
-          @change="patchBehavior({ autoUpdate: ($event.target as HTMLInputElement).checked })" />
+        <input
+          type="checkbox"
+          :checked="behaviorSettings.autoUpdate"
+          @change="patchBehavior({ autoUpdate: ($event.target as HTMLInputElement).checked })"
+        />
         自动下载更新，并在退出应用后安装
       </label>
 
@@ -477,8 +561,15 @@ async function resetDemoWorkspaceDir(): Promise<void> {
 </template>
 
 <style scoped>
-.appearance-backdrop, .modal-close { -webkit-app-region: no-drag; }
-.modal-close { flex: 0 0 28px; position: relative; z-index: 3; }
+.appearance-backdrop,
+.modal-close {
+  -webkit-app-region: no-drag;
+}
+.modal-close {
+  flex: 0 0 28px;
+  position: relative;
+  z-index: 3;
+}
 
 .field-inline {
   display: flex;
@@ -508,6 +599,62 @@ async function resetDemoWorkspaceDir(): Promise<void> {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+}
+
+/* 文稿图标：五款并排，图标可直接看出差别，选中项沿用主题强调色描边 */
+.file-icons {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+
+.file-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 11px 6px 8px;
+}
+
+.file-icon img {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+
+.file-icon > span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.file-icon > span svg {
+  visibility: hidden;
+  color: var(--accent);
+}
+
+.file-icon.active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.file-icon.active > span svg {
+  visibility: visible;
+}
+
+.file-icon:disabled {
+  opacity: 0.6;
+}
+
+.file-icon-note {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted);
 }
 
 .appearance {

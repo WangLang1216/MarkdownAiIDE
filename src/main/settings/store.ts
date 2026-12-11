@@ -8,12 +8,14 @@ import { join, relative } from 'node:path'
 import { appPaths } from '../utils/paths'
 import { atomicWriteFile, isPathInside } from '../utils/fs'
 import { logger } from '../utils/logger'
+import { DEFAULT_MD_FILE_ICON, isMdFileIconId } from '@shared/fileIcon'
 import type { AppSettings, PartialSettings, RecentEntry } from '@shared/types'
 
 /** 定义首次启动、设置缺省及重置时使用的默认值。 */
 export const DEFAULT_SETTINGS: AppSettings = {
   schemaVersion: 2,
   appearance: { themeMode: 'light' },
+  fileIcon: { id: DEFAULT_MD_FILE_ICON },
   typography: {
     fontFamily: 'sans',
     fontSize: 14,
@@ -123,6 +125,7 @@ export class SettingsStore {
     const next: AppSettings = {
       ...this.settings,
       appearance: { ...this.settings.appearance, ...patch.appearance },
+      fileIcon: { ...this.settings.fileIcon, ...patch.fileIcon },
       typography: { ...this.settings.typography, ...patch.typography },
       editor: { ...this.settings.editor, ...patch.editor },
       agent: { ...this.settings.agent, ...patch.agent },
@@ -217,8 +220,13 @@ export class SettingsStore {
           ? settings.appearance.themeMode
           : 'light'
       },
+      fileIcon: {
+        id: isMdFileIconId(settings.fileIcon?.id) ? settings.fileIcon.id : DEFAULT_MD_FILE_ICON
+      },
       typography: {
-        fontFamily: ['sans', 'serif', 'mono', 'yahei', 'simsun', 'kaiti', 'simhei', 'fangsong'].includes(settings.typography.fontFamily)
+        fontFamily: ['sans', 'serif', 'mono', 'yahei', 'simsun', 'kaiti', 'simhei', 'fangsong'].includes(
+          settings.typography.fontFamily
+        )
           ? settings.typography.fontFamily
           : 'sans',
         fontSize: clamp(settings.typography.fontSize, 12, 22, 14),
@@ -270,7 +278,9 @@ export class SettingsStore {
       storage: {
         assetsFolder: sanitizeAssetsFolder(settings.storage?.assetsFolder),
         cacheDir:
-          typeof settings.storage?.cacheDir === 'string' ? settings.storage.cacheDir.trim().slice(0, 512) : '',
+          typeof settings.storage?.cacheDir === 'string'
+            ? settings.storage.cacheDir.trim().slice(0, 512)
+            : '',
         demoWorkspaceDir:
           typeof settings.storage?.demoWorkspaceDir === 'string'
             ? settings.storage.demoWorkspaceDir.trim().slice(0, 512)
@@ -306,23 +316,29 @@ export class SettingsStore {
             .slice(0, 12)
         : [],
       activeWorkspaceRoot:
-        typeof settings.activeWorkspaceRoot === 'string' ? settings.activeWorkspaceRoot.trim().slice(0, 512) : ''
+        typeof settings.activeWorkspaceRoot === 'string'
+          ? settings.activeWorkspaceRoot.trim().slice(0, 512)
+          : ''
     }
   }
 
-  private migrate(parsed: Omit<Partial<AppSettings>, 'agent'> & {
-    agent?: Partial<AppSettings['agent']> & { autoApplyCurrentDocument?: boolean }
-  }): AppSettings {
+  private migrate(
+    parsed: Omit<Partial<AppSettings>, 'agent'> & {
+      agent?: Partial<AppSettings['agent']> & { autoApplyCurrentDocument?: boolean }
+    }
+  ): AppSettings {
     const merged: AppSettings = {
       ...structuredClone(DEFAULT_SETTINGS),
       ...parsed,
       appearance: { ...DEFAULT_SETTINGS.appearance, ...parsed.appearance },
+      fileIcon: { ...DEFAULT_SETTINGS.fileIcon, ...parsed.fileIcon },
       typography: { ...DEFAULT_SETTINGS.typography, ...parsed.typography },
       editor: { ...DEFAULT_SETTINGS.editor, ...parsed.editor },
       agent: {
         ...DEFAULT_SETTINGS.agent,
         ...parsed.agent,
-        approvalMode: parsed.agent?.approvalMode ??
+        approvalMode:
+          parsed.agent?.approvalMode ??
           (parsed.agent?.autoApplyCurrentDocument === true ? 'assisted' : DEFAULT_SETTINGS.agent.approvalMode)
       },
       web: { ...DEFAULT_SETTINGS.web, ...parsed.web },

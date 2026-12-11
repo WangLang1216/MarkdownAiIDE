@@ -132,7 +132,7 @@ watch(() => ui.outlineJump, (target) => {
     preview.value?.revealHeading(line)
     releaseSync()
   }
-  editorApi.current?.revealOffset(target.from, target.to)
+  editorApi.current?.revealHeading(target.from)
 })
 
 watch(

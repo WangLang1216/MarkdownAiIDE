@@ -52,8 +52,8 @@ const api: DesktopAPI = {
     readClipboardText: () => invoke(IPC.app.readClipboardText),
     writeClipboardText: (text) => invoke(IPC.app.writeClipboardText, text),
     writeClipboardImage: (src) => invoke(IPC.app.writeClipboardImage, src),
-    pathForFile: (file) =>
-      webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
+    applyFileIcon: (id) => invoke(IPC.app.applyFileIcon, id),
+    pathForFile: (file) => webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
     resolveClose: (action, remember) => invoke(IPC.app.resolveClose, action, remember),
     rendererReady: () => ipcRenderer.send(IPC.app.rendererReady)
   },
@@ -101,8 +101,7 @@ const api: DesktopAPI = {
     remove: (relativePath, workspaceId) => invoke(IPC.workspace.remove, relativePath, workspaceId),
     search: (query, limit, workspaceId) => invoke(IPC.workspace.search, query, limit, workspaceId),
     reveal: (relativePath, workspaceId) => invoke(IPC.workspace.reveal, relativePath, workspaceId),
-    openFolder: (relativePath, workspaceId) =>
-      invoke(IPC.workspace.openFolder, relativePath, workspaceId),
+    openFolder: (relativePath, workspaceId) => invoke(IPC.workspace.openFolder, relativePath, workspaceId),
     recent: () => invoke(IPC.workspace.recent)
   },
   settings: {
@@ -133,7 +132,8 @@ const api: DesktopAPI = {
   },
   changes: {
     review: (changeSetId) => invoke(IPC.changes.review, changeSetId),
-    accept: (changeSetId, proposalDigest, documentId) => invoke(IPC.changes.accept, changeSetId, proposalDigest, documentId),
+    accept: (changeSetId, proposalDigest, documentId) =>
+      invoke(IPC.changes.accept, changeSetId, proposalDigest, documentId),
     reject: (changeSetId, documentId) => invoke(IPC.changes.reject, changeSetId, documentId),
     restore: (transactionId) => invoke(IPC.changes.restore, transactionId),
     list: () => invoke(IPC.changes.list)

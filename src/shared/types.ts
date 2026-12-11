@@ -771,7 +771,8 @@ export interface WebSearchResponse {
 }
 
 /** 控制 Agent 是否可主动检索与抓取公网内容。 */
-export interface WebSettings {  /** 总开关：关闭时模型完全看不到联网工具。 */
+export interface WebSettings {
+  /** 总开关：关闭时模型完全看不到联网工具。 */
   enabled: boolean
   /** 检索使用的搜索服务。 */
   provider: WebSearchProvider
@@ -811,6 +812,8 @@ export interface AppSettings {
   schemaVersion: number
   /** 应用外壳配色设置。 */
   appearance: { themeMode: ThemeMode }
+  /** 资源管理器里 .md 文件的图标；与应用图标分开，避免所有文稿都长成软件图标 */
+  fileIcon: { id: string }
   /** 文稿字体、字号、行高、正文宽度和主题设置。 */
   typography: {
     fontFamily: DocFontFamily
@@ -901,6 +904,8 @@ export type CloseAction = 'ask' | 'tray' | 'quit'
 export type PartialSettings = {
   /** 仅提交需要更新的应用外壳配色设置字段。 */
   appearance?: Partial<AppSettings['appearance']>
+  /** 仅提交需要更新的文稿图标设置字段。 */
+  fileIcon?: Partial<AppSettings['fileIcon']>
   /** 仅提交需要更新的文稿字体、字号、行高、正文宽度和主题设置字段。 */
   typography?: Partial<AppSettings['typography']>
   /** 仅提交需要更新的编辑交互、自动保存和图片加载设置字段。 */

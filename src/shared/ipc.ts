@@ -52,7 +52,12 @@ import type { ErrorCode } from './errors'
 
 /** 集中定义预加载层和主进程共同使用的 IPC 通道名。 */
 export const IPC = {
-  update: { state: 'update:state', check: 'update:check', download: 'update:download', install: 'update:install' },
+  update: {
+    state: 'update:state',
+    check: 'update:check',
+    download: 'update:download',
+    install: 'update:install'
+  },
   app: {
     info: 'app:info',
     openExternal: 'app:open-external',
@@ -62,6 +67,7 @@ export const IPC = {
     readClipboardText: 'app:read-clipboard-text',
     writeClipboardText: 'app:write-clipboard-text',
     writeClipboardImage: 'app:write-clipboard-image',
+    applyFileIcon: 'app:apply-file-icon',
     resolveClose: 'app:resolve-close',
     /** 渲染进程初始化完成（事件订阅已就绪），主进程收到后补发外部打开请求 */
     rendererReady: 'app:renderer-ready'
@@ -348,6 +354,11 @@ export interface DesktopAPI {
      * src 支持 data:、mdres:// 与 http(s)；编辑器与预览的「复制图片」共用这一条通道。
      */
     writeClipboardImage(src: string): Promise<void>
+    /**
+     * 把资源管理器里 .md 文件的图标换成设置里选中的那一款。
+     * 只改本程序自己的文件关联；返回结果里带着给用户看的说明。
+     */
+    applyFileIcon(id: string): Promise<{ ok: boolean; message: string }>
     /** 取拖入文件的本地绝对路径；Electron 已移除 File.path，改由 webUtils 解析 */
     pathForFile(file: unknown): string
     /** 关闭窗口时用户的选择：最小化到托盘或退出；remember 为 true 时写入设置 */

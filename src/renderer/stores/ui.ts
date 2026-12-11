@@ -78,7 +78,7 @@ export const useUiStore = defineStore('ui', () => {
   const reviewOpen = ref(false)
   const findOpen = ref(false)
   const imagePreview = ref<ImagePreviewState | null>(null)
-  const outlineJump = ref<{ from: number; to: number } | null>(null)
+  const outlineJump = ref<{ from: number } | null>(null)
   const cursorLine = ref(1)
   const cursorOffset = ref(0)
   const selectionFrom = ref(0)

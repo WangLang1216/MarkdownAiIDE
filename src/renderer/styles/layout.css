@@ -2134,34 +2134,23 @@ body.split-resizing .cm-content {
   font-weight: 500;
 }
 
-.outline-heading button {
-  margin-left: auto;
-  width: 22px;
-  height: 22px;
-}
-
-.outline-heading button svg {
-  width: 14px;
-  height: 14px;
-}
-
 .outline-nav {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  position: relative;
   overflow-y: auto;
   min-height: 0;
+  /* 左侧引导线画在滚动容器自身的背景上：背景不随内容滚动，
+     线的高度始终等于列表可视区，滚动时不会只剩半截、也不会在中间断开。 */
+  background-image: linear-gradient(var(--line), var(--line));
+  background-repeat: no-repeat;
+  background-size: 1px 100%;
+  background-position: 1px 0;
 }
 
-.outline-nav::before {
-  content: '';
-  position: absolute;
-  left: 1px;
-  top: 12px;
-  bottom: 15px;
-  width: 1px;
-  background: var(--line);
+/* 0~1 个标题时引导线没有意义，隐藏，避免出现孤零零的一小截 */
+.outline-nav.no-rail {
+  background-image: none;
 }
 
 .outline-nav button {

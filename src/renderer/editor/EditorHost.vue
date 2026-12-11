@@ -7,7 +7,6 @@ import { useDocumentsStore } from '../stores/documents'
 import { useSettingsStore } from '../stores/settings'
 import { useAgentStore } from '../stores/agent'
 import { useUiStore } from '../stores/ui'
-import { parseSections } from '@shared/markdown/outline'
 import { useWorkspaceStore } from '../stores/workspace'
 import { EditorController } from './createEditor'
 import SelectionMenu from './SelectionMenu.vue'
@@ -166,10 +165,9 @@ async function handleImageFile(file: File): Promise<void> {
 
 function onDocumentTocJump(event: Event): void {
   const offset = (event as CustomEvent<number>).detail
-  const section = parseSections(documents.activeText).find((item) => item.headingStart === offset)
-  if (!section) return
-  ui.cursorOffset = section.headingStart
-  ui.outlineJump = { from: section.headingStart, to: section.sectionEnd }
+  if (typeof offset !== 'number') return
+  ui.cursorOffset = offset
+  ui.outlineJump = { from: offset }
 }
 
 function previewDocumentImage(event: MouseEvent | KeyboardEvent): void {

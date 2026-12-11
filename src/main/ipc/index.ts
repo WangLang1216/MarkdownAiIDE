@@ -19,6 +19,8 @@ import type {
   StartTaskInput
 } from '@shared/types'
 import { AppError, toErrorInfo } from '@shared/errors'
+import { isMdFileIconId } from '@shared/fileIcon'
+import { applyMdFileIcon } from '../app/fileIcon'
 import { pathExists } from '../utils/fs'
 import { appPaths, configureCacheDir, configureDemoWorkspace, resolveDemoWorkspacePath } from '../utils/paths'
 import { migrateDemoWorkspace } from '../app/demo'
@@ -195,6 +197,12 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.app.resolveClose, async (action, remember) => {
     const choice = action === 'tray' ? 'tray' : 'quit'
     await context.lifecycle.resolveClose(choice, Boolean(remember))
+  })
+
+  // 换资源管理器里的 .md 图标：只动本程序自己的文件关联，结果文案直接回给界面
+  handle(IPC.app.applyFileIcon, async (id) => {
+    if (!isMdFileIconId(id)) throw new AppError('INVALID_INPUT', '未知的文稿图标。')
+    return applyMdFileIcon(id)
   })
 
   // 渲染进程订阅完事件后才会发这条消息：此前排队的「双击打开」文稿在此刻补发
@@ -581,7 +589,10 @@ export function registerIpc(context: IpcContext): void {
   /* ------------------------------- agent ------------------------------ */
 
   handle(IPC.agent.history, async (documentId, offset) =>
-    context.agent.listHistory(documentId === null ? null : asString(documentId, '文稿 ID'), Number.isSafeInteger(offset) && Number(offset) >= 0 ? Number(offset) : 0)
+    context.agent.listHistory(
+      documentId === null ? null : asString(documentId, '文稿 ID'),
+      Number.isSafeInteger(offset) && Number(offset) >= 0 ? Number(offset) : 0
+    )
   )
   handle(IPC.agent.deleteHistory, async (documentId, ids) => {
     if (ids !== null && (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))) {
@@ -601,14 +612,22 @@ export function registerIpc(context: IpcContext): void {
     const id = asString(changeSetId, '提案 ID')
     const review = await context.changes.review(id)
     const result = await context.changes.accept(id, asString(digest, '提案摘要'))
-    await context.agent.recordReview(review.changeSet.taskId, documentId === null || documentId === undefined ? documentId : asString(documentId, '文稿 ID'), result)
+    await context.agent.recordReview(
+      review.changeSet.taskId,
+      documentId === null || documentId === undefined ? documentId : asString(documentId, '文稿 ID'),
+      result
+    )
     return result
   })
   handle(IPC.changes.reject, async (changeSetId, documentId) => {
     const id = asString(changeSetId, '提案 ID')
     const review = await context.changes.review(id)
     await context.changes.reject(id)
-    await context.agent.recordReview(review.changeSet.taskId, documentId === null || documentId === undefined ? documentId : asString(documentId, '文稿 ID'), null)
+    await context.agent.recordReview(
+      review.changeSet.taskId,
+      documentId === null || documentId === undefined ? documentId : asString(documentId, '文稿 ID'),
+      null
+    )
   })
   handle(IPC.changes.restore, async (transactionId) =>
     context.changes.restore(asString(transactionId, '事务 ID'))
@@ -652,8 +671,10 @@ export function registerIpc(context: IpcContext): void {
   handle(IPC.references.list, async () => context.references.list())
   handle(IPC.references.remove, async (sourceId) => context.references.remove(asString(sourceId, '来源 ID')))
   handle(IPC.references.preview, async (sourceId, offset) =>
-    context.references.preview(asString(sourceId, '来源 ID'),
-      typeof offset === 'number' && Number.isSafeInteger(offset) ? Math.max(0, offset) : 0)
+    context.references.preview(
+      asString(sourceId, '来源 ID'),
+      typeof offset === 'number' && Number.isSafeInteger(offset) ? Math.max(0, offset) : 0
+    )
   )
   handle(IPC.references.previewPdf, async (sourceId) =>
     context.references.previewPdf(asString(sourceId, '来源 ID'))

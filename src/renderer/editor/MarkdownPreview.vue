@@ -5,7 +5,6 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
-import { parseSections } from '@shared/markdown/outline'
 import { hydrateMermaid, renderMarkdown } from '../lib/markdown'
 
 const props = defineProps<{ text: string; documentId: string | null }>()
@@ -76,12 +75,9 @@ function onClick(event: MouseEvent): void {
       const lines = props.text.split('\n')
       const index = Number(target.dataset.sourceLine)
       const offset = lines.slice(0, index).reduce((sum, line) => sum + line.length + 1, 0)
-      const section = parseSections(props.text).find((item) => item.headingStart === offset)
-      if (section) {
-        ui.cursorOffset = section.headingStart
-        ui.outlineJump = { from: section.headingStart, to: section.sectionEnd }
-        return
-      }
+      ui.cursorOffset = offset
+      ui.outlineJump = { from: offset }
+      return
     }
     target?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     return

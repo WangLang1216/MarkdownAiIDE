@@ -687,8 +687,15 @@ function buildInlineDecorations(view: EditorView, options: LivePreviewOptions): 
       lineNo += 1
     ) {
       const line = doc.line(lineNo)
+      // 标题行上的光标停在行末（目录跳转、在行尾点一下）时仍按成稿显示：
+      // 那是「准备接着往下写」的位置，不是要改 # 标记，此时摊开源码反而像出了故障。
+      const headingCaretAtEnd =
+        block.type === 'heading' &&
+        lineNo === cursorLine &&
+        state.selection.main.empty &&
+        state.selection.main.head === line.to
       // 锁定后所有行都按成稿显示标记隐藏，不随光标位置回退
-      const hideMarkers = locked || selecting || lineNo !== cursorLine
+      const hideMarkers = locked || selecting || headingCaretAtEnd || lineNo !== cursorLine
       const context: InlineContext = {
         ranges,
         lineFrom: line.from,

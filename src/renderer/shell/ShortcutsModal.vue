@@ -15,7 +15,6 @@ const shortcuts = computed(() => [
   { keys: 'Ctrl Shift S', label: '另存为' },
   { keys: 'Ctrl W', label: '关闭标签' },
   { keys: 'Ctrl F', label: '查找与替换' },
-  { keys: 'Ctrl K', label: '搜索元素' },
   { keys: 'Ctrl B / I', label: '加粗 / 斜体' },
   { keys: 'Ctrl Z / Shift Z', label: '撤销 / 重做' },
   { keys: 'Tab', label: '接受 AI 续写候选' },

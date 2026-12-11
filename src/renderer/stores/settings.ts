@@ -6,11 +6,13 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { AppInfo, AppSettings, DocThemeInfo, PartialSettings, ThemeMode } from '@shared/types'
+import { DEFAULT_MD_FILE_ICON } from '@shared/fileIcon'
 import { docThemePreset, resolveArticleTypography } from '@shared/docTheme'
 
 const DEFAULT_SETTINGS: AppSettings = {
   schemaVersion: 2,
   appearance: { themeMode: 'light' },
+  fileIcon: { id: DEFAULT_MD_FILE_ICON },
   typography: { fontFamily: 'sans', fontSize: 14, lineHeight: 2.05, maxWidth: 740, docThemeId: 'default' },
   editor: {
     autosave: true,

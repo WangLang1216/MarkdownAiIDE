@@ -7,6 +7,7 @@ import { app, BrowserWindow, Menu, Notification, Tray, nativeImage, shell } from
 import { IPC } from '@shared/ipc'
 import { createLaunchQueue, resolveLaunchFile } from './app/launch'
 import { appIconPath } from './app/icon'
+import { ensureMdFileIcon } from './app/fileIcon'
 import { UpdateService } from './app/updates'
 import { appPaths, configureCacheDir, configureDemoWorkspace, ensureAppDirectories } from './utils/paths'
 import { logger } from './utils/logger'
@@ -306,6 +307,9 @@ async function bootstrap(): Promise<void> {
   }
   registerIpc(context)
   const notifier = createNotifier(context)
+  // 启动后校准一次 .md 关联图标：升级安装会把图标重置成安装包自带的那款，
+  // 用户选过的样式需要写回去。后台跑，失败只记日志，不挡窗口。
+  void ensureMdFileIcon(settings.get().fileIcon.id)
 
   const unreadDot = createUnreadDot()
   const notifiedTasks = new Set<string>()
@@ -313,8 +317,13 @@ async function bootstrap(): Promise<void> {
     notifier.agent(event)
     const window = mainWindow
     if (!window || window.isDestroyed() || (window.isFocused() && window.isVisible())) return
-    if (event.type !== 'completed' && event.type !== 'applied' && event.type !== 'proposal_ready' &&
-        event.type !== 'failed') return
+    if (
+      event.type !== 'completed' &&
+      event.type !== 'applied' &&
+      event.type !== 'proposal_ready' &&
+      event.type !== 'failed'
+    )
+      return
     if (process.platform === 'win32') window.setOverlayIcon(unreadDot, '有新的 AI 任务结果')
     else if (process.platform === 'darwin') app.dock?.setBadge('●')
     else window.flashFrame(true)
@@ -325,7 +334,8 @@ async function bootstrap(): Promise<void> {
         if (oldest) notifiedTasks.delete(oldest)
       }
       const task = agent.snapshot(event.taskId)?.task
-      const failed = event.type === 'failed' ||
+      const failed =
+        event.type === 'failed' ||
         (event.type === 'applied' && (event.status === 'failed' || event.status === 'conflict'))
       const notification = new Notification({
         title: failed ? 'AI 任务失败' : event.type === 'proposal_ready' ? 'AI 建议待审阅' : 'AI 任务已完成',

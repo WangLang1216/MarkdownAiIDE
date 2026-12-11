@@ -61,8 +61,10 @@ export interface EditorFacade {
   setSelection(from: number, to: number): void
   /** 将键盘焦点交给当前编辑器视图。 */
   focus(): void
-  /** 滚动到指定源码范围并在编辑器中定位。 */
-  revealOffset(offset: number, sectionEnd?: number): void
+  /** 滚动到指定源码位置并把光标放到那里。 */
+  revealOffset(offset: number): void
+  /** 目录跳转：滚到标题行、光标落在行末并让该行闪烁高亮。 */
+  revealHeading(offset: number): void
   /** 更新查找词、替换词及查找选项。 */
   setSearch(query: string, caseSensitive: boolean, replacement: string): void
   /** 按指定方向跳转到下一个查找匹配项。 */

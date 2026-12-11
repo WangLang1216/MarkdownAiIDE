@@ -23,6 +23,13 @@ asar: true
 asarUnpack:
   - node_modules/pdfjs-dist/**/*
 
+# .md 文件的图标候选要能被资源管理器按绝对路径读取，必须落在 asar 外面
+extraResources:
+  - from: resources/md-icons
+    to: md-icons
+    filter:
+      - '*.ico'
+
 win:
   icon: resources/icon.png
   target:
@@ -54,11 +61,10 @@ linux:
 fileAssociations:
   # 只接管 Markdown。不要再登记 txt：安装器会把「纯文本」的默认打开方式与图标
   # 一并改成小彭友，用户的记事本文件和桌面图标都会被顶掉。
-  - ext: md
-    name: Markdown 文档
+  # 图标显式指向 md 专用图标：安装后 .md 与软件本身（白底 A）就不是同一个图标了；
+  # 用户在设置里换图标后，应用会重写关联的 DefaultIcon（见 src/main/app/fileIcon.ts）。
+  - ext: [md, markdown]
+    name: MarkdownAiIDE.markdown
     description: Markdown 文档
-    role: Editor
-  - ext: markdown
-    name: Markdown 文档
-    description: Markdown 文档
+    icon: md-icons/page-markdown.ico
     role: Editor

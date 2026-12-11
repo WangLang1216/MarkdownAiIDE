@@ -55,9 +55,7 @@ function removeTemplate(id: string): void {
   }
 }
 
-const elementQuery = ref('')
 const fileQuery = ref('')
-const elementSearch = ref<HTMLInputElement | null>(null)
 const newInput = ref<HTMLInputElement | null>(null)
 
 // 「最近」的“几分钟前”需要随时间走动，否则长时间停留时标签会停在旧值
@@ -134,28 +132,6 @@ const orderedModules = computed(() =>
     .concat(importedTemplates.value)
 )
 
-const filteredElements = computed(() =>
-  orderedElements.value.filter(
-    (item) =>
-      !elementQuery.value || item.label.includes(elementQuery.value) || item.id.includes(elementQuery.value)
-  )
-)
-const filteredExtended = computed(() =>
-  orderedExtended.value.filter(
-    (item) =>
-      !elementQuery.value ||
-      item.label.includes(elementQuery.value) ||
-      item.id.includes(elementQuery.value) ||
-      (item.description ?? '').includes(elementQuery.value)
-  )
-)
-const filteredModules = computed(() =>
-  orderedModules.value.filter(
-    (item) =>
-      !elementQuery.value || item.label.includes(elementQuery.value) || item.id.includes(elementQuery.value)
-  )
-)
-
 function insert(id: string): void {
   if (!documents.activeId) {
     ui.toast('先打开一个文稿，再插入元素', 'warning')
@@ -230,13 +206,7 @@ function endReorder(): void {
   reorder.value = null
 }
 
-function focusElementSearch(): void {
-  ui.setLeftTab('elements')
-  void nextTick(() => elementSearch.value?.focus())
-}
-
 onMounted(() => {
-  window.addEventListener('focus-element-search', focusElementSearch)
   // 拖拽在窗口外结束或在别处被取消时，兜底清掉拖动状态，避免顶部工具条一直停在“移到最外层”
   window.addEventListener('dragend', endPathDrag)
   void workspace.load()
@@ -246,7 +216,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('focus-element-search', focusElementSearch)
   window.removeEventListener('dragend', endPathDrag)
   window.clearInterval(nowTimer)
 })
@@ -673,12 +642,6 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
     </div>
 
     <section v-if="activeTab === 'elements'">
-      <div class="searchbox">
-        <Icon name="search" :size="14" />
-        <input ref="elementSearch" v-model="elementQuery" placeholder="查找元素…" aria-label="查找元素" />
-        <kbd>Ctrl K</kbd>
-      </div>
-
       <div class="side-heading collapsible">
         <button
           class="heading-toggle"
@@ -691,9 +654,9 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
         </button>
         <span>拖放或点击插入</span>
       </div>
-      <div v-show="!headingCollapsed || elementQuery" id="element-grid" class="element-grid">
+      <div v-show="!headingCollapsed" id="element-grid" class="element-grid">
         <div
-          v-for="item in filteredElements"
+          v-for="item in orderedElements"
           :key="item.id"
           class="element-cell"
           :class="{ 'drop-target': reorder?.target === item.id, sorting: reorder?.id === item.id }"
@@ -724,7 +687,6 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
           >
         </div>
       </div>
-      <p v-if="!filteredElements.length" class="tree-empty">没有匹配的元素</p>
 
       <div class="side-heading section-space collapsible">
         <button
@@ -737,9 +699,9 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
           扩展元素
         </button>
       </div>
-      <div v-show="!extendedCollapsed || elementQuery" id="extended-list" class="element-grid">
+      <div v-show="!extendedCollapsed" id="extended-list" class="element-grid">
         <div
-          v-for="item in filteredExtended"
+          v-for="item in orderedExtended"
           :key="item.id"
           class="element-cell"
           :class="{ 'drop-target': reorder?.target === item.id, sorting: reorder?.id === item.id }"
@@ -769,7 +731,6 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
           >
         </div>
       </div>
-      <p v-if="!filteredExtended.length" class="tree-empty">没有匹配的扩展元素</p>
 
       <div class="side-heading section-space collapsible">
         <button
@@ -791,9 +752,9 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
           @change="importTemplates"
         />
       </div>
-      <div v-show="!moduleCollapsed || elementQuery" id="module-list" class="module-list">
+      <div v-show="!moduleCollapsed" id="module-list" class="module-list">
         <div
-          v-for="item in filteredModules"
+          v-for="item in orderedModules"
           :key="item.id"
           class="module-cell"
           :class="{ 'drop-target': reorder?.target === item.id, sorting: reorder?.id === item.id }"
@@ -837,7 +798,6 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
           >
         </div>
       </div>
-      <p v-if="!filteredModules.length" class="tree-empty">没有匹配的模块</p>
 
       <div class="sidebar-tip">
         <Icon name="mouse" :size="15" />

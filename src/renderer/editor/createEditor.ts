@@ -793,23 +793,30 @@ export class EditorController implements EditorFacade {
     this.view.focus()
   }
 
-  /** 滚动到指定源码范围并在编辑器中定位。 */
-  revealOffset(offset: number, sectionEnd?: number): void {
+  /** 滚动到指定源码位置并把光标放到那里。 */
+  revealOffset(offset: number): void {
     const target = Math.max(0, Math.min(offset, this.view.state.doc.length))
-    if (sectionEnd === undefined) {
-      this.view.dispatch({ selection: { anchor: target }, scrollIntoView: true })
-      this.view.focus()
-      return
-    }
+    this.view.dispatch({ selection: { anchor: target }, scrollIntoView: true })
+    this.view.focus()
+  }
+
+  /**
+   * 目录跳转：滚到标题所在行，光标落在该行末尾（可以接着往下写），
+   * 并让标题行短暂闪一下，明确「跳到的是这里」。
+   */
+  revealHeading(offset: number): void {
+    const doc = this.view.state.doc
+    const line = doc.lineAt(Math.max(0, Math.min(offset, doc.length)))
     window.clearTimeout(this.outlineTimer)
     this.view.dispatch({ effects: flashSection.of(null) })
     this.view.dispatch({
-      ...(this.locked ? {} : { selection: { anchor: target } }),
+      ...(this.locked ? {} : { selection: { anchor: line.to } }),
       effects: [
-        EditorView.scrollIntoView(target, { y: 'start', yMargin: 12 }),
-        flashSection.of({ from: target, to: Math.min(this.view.state.doc.length, sectionEnd) })
+        EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 12 }),
+        flashSection.of({ from: line.from, to: line.to })
       ]
     })
+    this.view.focus()
     this.outlineTimer = window.setTimeout(() => this.view.dispatch({ effects: flashSection.of(null) }), 1000)
   }
 
