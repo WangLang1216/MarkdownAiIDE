@@ -138,6 +138,14 @@ const viewMenu = computed<MenuEntry[]>(() => [
   },
   { separator: true },
   { label: ui.outlineVisible ? '隐藏目录' : '显示目录', action: () => ui.toggleOutline() },
+  {
+    label: ui.outlineSide === 'right' ? '目录移到左侧' : '目录移到右侧',
+    action: () => ui.toggleOutlineSide()
+  },
+  {
+    label: ui.leftCollapsed ? '展开元素/文件栏' : '收起元素/文件栏',
+    action: () => ui.toggleLeftCollapsed()
+  },
   { label: ui.focusMode ? '退出专注模式' : '专注模式', action: () => ui.toggleFocus() },
   {
     label: settings.settings.editor.typewriter ? '关闭打字机模式' : '打字机模式',

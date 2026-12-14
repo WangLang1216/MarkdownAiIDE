@@ -57,6 +57,7 @@ function toggleLock(): void {
 /* --------------------------- 拖入标签栏 --------------------------- */
 
 const tabsRef = ref<HTMLElement | null>(null)
+const formatRef = ref<HTMLElement | null>(null)
 const tabDropActive = ref(false)
 const draggedTab = ref<string | null>(null)
 const tabInsertion = ref<{ id: string; after: boolean } | null>(null)
@@ -208,6 +209,19 @@ function onTabsWheel(event: WheelEvent): void {
   const el = tabsRef.value
   if (!el || el.scrollWidth <= el.clientWidth + 1) return
   const delta = event.deltaY || event.deltaX
+  if (!delta) return
+  event.preventDefault()
+  el.scrollLeft += delta
+}
+
+/**
+ * 元素条只在窗口极窄、按钮密度压到底仍放不下时才横向滚动。
+ * 与标签栏一致：把纵向滚轮转成横向，没有溢出就直接放行给外部。
+ */
+function onFormatWheel(event: WheelEvent): void {
+  const el = formatRef.value
+  if (!el || el.scrollWidth <= el.clientWidth + 1) return
+  const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
   if (!delta) return
   event.preventDefault()
   el.scrollLeft += delta
@@ -458,7 +472,13 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
     </div>
 
     <div v-if="documents.activeTab" class="formatbar">
-      <div class="format-actions" role="toolbar" aria-label="格式与元素">
+      <div
+        ref="formatRef"
+        class="format-actions"
+        role="toolbar"
+        aria-label="格式与元素"
+        @wheel="onFormatWheel"
+      >
         <button title="加粗 (Ctrl B)" aria-label="加粗" :disabled="ui.locked" @click="format('bold')">
           <b>B</b>
         </button>

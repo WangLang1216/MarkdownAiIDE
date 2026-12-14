@@ -54,6 +54,12 @@ export const useUiStore = defineStore('ui', () => {
     (localStorage.getItem('moye.leftTab') as 'elements' | 'files') || 'elements'
   )
   const outlineVisible = ref(localStorage.getItem('moye.outline') !== '0')
+  /** 目录停靠侧：默认右侧，可切到左侧（元素/文件区与正文之间） */
+  const outlineSide = ref<'left' | 'right'>(
+    localStorage.getItem('moye.outlineSide') === 'left' ? 'left' : 'right'
+  )
+  /** 左侧栏（元素/文件）收缩为图标条 */
+  const leftCollapsed = ref(localStorage.getItem('moye.leftCollapsed') === '1')
   const focusMode = ref(false)
   const aiCollapsed = ref(localStorage.getItem('moye.aiCollapsed') === '1')
   const mode = ref<EditorMode>((localStorage.getItem('moye.mode') as EditorMode) || 'live')
@@ -88,7 +94,8 @@ export const useUiStore = defineStore('ui', () => {
 
   const workspaceClass = computed(() => ({
     focus: focusMode.value,
-    'outline-hidden': !outlineVisible.value
+    'outline-hidden': !outlineVisible.value,
+    'outline-left': outlineVisible.value && outlineSide.value === 'left'
   }))
 
   function setLeftWidth(value: number): void {
@@ -114,6 +121,24 @@ export const useUiStore = defineStore('ui', () => {
   function setOutlineVisible(value: boolean): void {
     outlineVisible.value = value
     localStorage.setItem('moye.outline', value ? '1' : '0')
+  }
+
+  function setOutlineSide(side: 'left' | 'right'): void {
+    outlineSide.value = side
+    localStorage.setItem('moye.outlineSide', side)
+  }
+
+  function toggleOutlineSide(): void {
+    setOutlineSide(outlineSide.value === 'right' ? 'left' : 'right')
+  }
+
+  function setLeftCollapsed(value: boolean): void {
+    leftCollapsed.value = value
+    localStorage.setItem('moye.leftCollapsed', value ? '1' : '0')
+  }
+
+  function toggleLeftCollapsed(): void {
+    setLeftCollapsed(!leftCollapsed.value)
   }
 
   function toggleFocus(): void {
@@ -206,6 +231,8 @@ export const useUiStore = defineStore('ui', () => {
     rightWidth,
     leftTab,
     outlineVisible,
+    outlineSide,
+    leftCollapsed,
     focusMode,
     aiCollapsed,
     mode,
@@ -230,6 +257,10 @@ export const useUiStore = defineStore('ui', () => {
     setLeftTab,
     toggleOutline,
     setOutlineVisible,
+    setOutlineSide,
+    toggleOutlineSide,
+    setLeftCollapsed,
+    toggleLeftCollapsed,
     toggleFocus,
     toggleAi,
     setAiCollapsed,

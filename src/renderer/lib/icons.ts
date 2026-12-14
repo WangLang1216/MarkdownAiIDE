@@ -10,6 +10,7 @@ export const ICON_PATHS: Record<string, string> = {
   up: '<path d="m6 15 6-6 6 6"/>',
   right: '<path d="m9 6 6 6-6 6"/>',
   left: '<path d="m15 6-6 6 6 6"/>',
+  'arrow-left': '<path d="M20 12H4m6-6-6 6 6 6"/>',
   minus: '<path d="M5 12h14"/>',
   square: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',

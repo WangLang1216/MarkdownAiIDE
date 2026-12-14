@@ -29,6 +29,15 @@ const documents = useDocumentsStore()
 const props = defineProps<{ focus?: boolean }>()
 const activeTab = computed(() => (props.focus ? 'elements' : ui.leftTab))
 
+/** 收缩态：左侧栏只剩一条图标轨；专注模式不参与收缩 */
+const railMode = computed(() => ui.leftCollapsed && !props.focus)
+
+/** 点击图标轨上的页签：展开侧栏并切到对应页 */
+function openFromRail(tab: 'elements' | 'files'): void {
+  ui.setLeftTab(tab)
+  ui.setLeftCollapsed(false)
+}
+
 const templateInput = ref<HTMLInputElement | null>(null)
 
 async function importTemplates(event: Event): Promise<void> {
@@ -621,27 +630,67 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
 </script>
 
 <template>
-  <aside class="left-panel">
-    <div v-if="!focus" class="switcher" role="tablist" aria-label="侧栏内容">
+  <aside class="left-panel" :class="{ rail: railMode }">
+    <template v-if="railMode">
       <button
-        role="tab"
-        :aria-selected="ui.leftTab === 'elements'"
-        :class="{ selected: ui.leftTab === 'elements' }"
-        @click="ui.setLeftTab('elements')"
+        class="rail-btn rail-expand"
+        title="展开侧栏"
+        aria-label="展开侧栏"
+        @click="ui.setLeftCollapsed(false)"
       >
-        <Icon name="blocks" :size="15" />元素
+        <Icon name="right" :size="15" />
+      </button>
+      <span class="rail-line" />
+      <button
+        class="rail-btn"
+        :class="{ active: ui.leftTab === 'elements' }"
+        title="元素"
+        aria-label="元素"
+        @click="openFromRail('elements')"
+      >
+        <Icon name="blocks" :size="16" />
       </button>
       <button
-        role="tab"
-        :aria-selected="ui.leftTab === 'files'"
-        :class="{ selected: ui.leftTab === 'files' }"
-        @click="ui.setLeftTab('files')"
+        class="rail-btn"
+        :class="{ active: ui.leftTab === 'files' }"
+        title="文件"
+        aria-label="文件"
+        @click="openFromRail('files')"
       >
-        <Icon name="folder" :size="15" />文件
+        <Icon name="folder" :size="16" />
+      </button>
+    </template>
+
+    <div v-if="!focus && !railMode" class="panel-top">
+      <div class="switcher" role="tablist" aria-label="侧栏内容">
+        <button
+          role="tab"
+          :aria-selected="ui.leftTab === 'elements'"
+          :class="{ selected: ui.leftTab === 'elements' }"
+          @click="ui.setLeftTab('elements')"
+        >
+          <Icon name="blocks" :size="15" />元素
+        </button>
+        <button
+          role="tab"
+          :aria-selected="ui.leftTab === 'files'"
+          :class="{ selected: ui.leftTab === 'files' }"
+          @click="ui.setLeftTab('files')"
+        >
+          <Icon name="folder" :size="15" />文件
+        </button>
+      </div>
+      <button
+        class="panel-collapse"
+        title="收起侧栏"
+        aria-label="收起侧栏"
+        @click="ui.setLeftCollapsed(true)"
+      >
+        <Icon name="left" :size="14" />
       </button>
     </div>
 
-    <section v-if="activeTab === 'elements'">
+    <section v-if="!railMode && activeTab === 'elements'">
       <div class="side-heading collapsible">
         <button
           class="heading-toggle"
@@ -808,7 +857,7 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
     </section>
 
     <section
-      v-else
+      v-else-if="!railMode"
       class="files-section"
       :class="{ 'external-drop': externalDrop }"
       @dragover="onSidebarDragOver"
@@ -1090,7 +1139,7 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
       </div>
     </section>
 
-    <div v-if="prompt" class="inline-prompt" @keydown.stop>
+    <div v-if="prompt && !railMode" class="inline-prompt" @keydown.stop>
       <label>{{
         prompt.mode === 'file' ? '新建文稿' : prompt.mode === 'folder' ? '新建目录' : '重命名'
       }}</label>
@@ -1107,7 +1156,7 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
       </div>
     </div>
 
-    <div class="left-footer">
+    <div v-if="!railMode" class="left-footer">
       <button @click="ui.modal = 'providers'"><Icon name="sparkles" :size="14" />模型服务</button>
       <button @click="ui.modal = 'appearance'"><Icon name="settings" :size="14" />偏好设置</button>
     </div>

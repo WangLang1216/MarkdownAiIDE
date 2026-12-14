@@ -68,17 +68,28 @@ function jump(node: OutlineNode): void {
     <div class="outline-heading">
       <Icon name="list" :size="15" />
       <b>文档目录</b>
+      <button
+        class="outline-dock"
+        :title="ui.outlineSide === 'right' ? '目录移到左侧' : '目录移到右侧'"
+        :aria-label="ui.outlineSide === 'right' ? '目录移到左侧' : '目录移到右侧'"
+        @click="ui.toggleOutlineSide()"
+      >
+        <Icon :name="ui.outlineSide === 'right' ? 'arrow-left' : 'arrow-right'" :size="14" />
+      </button>
     </div>
 
     <nav class="outline-nav" :class="{ 'no-rail': outline.length < 2 }" aria-label="文档目录">
       <button
         v-for="node in outline"
         :key="node.sectionId"
-        :class="{
-          active: node.sectionId === activeId && node.level <= 2,
-          sub: node.level > 2,
-          'sub-active': node.sectionId === activeId && node.level > 2
-        }"
+        :class="[
+          `lvl-${Math.min(node.level, 4)}`,
+          {
+            active: node.sectionId === activeId && node.level <= 2,
+            sub: node.level > 2,
+            'sub-active': node.sectionId === activeId && node.level > 2
+          }
+        ]"
         :title="node.headingPath.join(' › ')"
         @click="jump(node)"
       >

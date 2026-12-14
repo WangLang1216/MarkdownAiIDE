@@ -42,7 +42,8 @@ const unsubscribers: Array<() => void> = []
 let workspaceTimer = 0
 
 const appStyle = computed(() => ({
-  '--left': `${ui.leftWidth}px`,
+  // 收缩后左侧栏只占一条图标轨，专注模式下仍按正常宽度显示
+  '--left': `${ui.leftCollapsed && !ui.focusMode ? 46 : ui.leftWidth}px`,
   '--right': `${ui.rightWidth}px`,
   '--editor-zoom': String(ui.zoom / 100)
 }))
@@ -200,8 +201,12 @@ onBeforeUnmount(() => {
     <main class="workspace" :class="ui.workspaceClass">
       <LeftPanel :focus="ui.focusMode" />
       <Resizer side="left" />
+      <template v-if="ui.outlineVisible && ui.outlineSide === 'left'">
+        <OutlinePanel />
+        <Resizer side="outline-left" />
+      </template>
       <CenterPanel />
-      <template v-if="ui.outlineVisible">
+      <template v-if="ui.outlineVisible && ui.outlineSide === 'right'">
         <Resizer side="right" />
         <OutlinePanel />
       </template>

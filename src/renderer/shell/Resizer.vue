@@ -5,12 +5,21 @@
 import { onBeforeUnmount } from 'vue'
 import { useUiStore } from '../stores/ui'
 
-const props = defineProps<{ side: 'left' | 'right' }>()
+const props = defineProps<{ side: 'left' | 'right' | 'outline-left' }>()
 const ui = useUiStore()
 let dragging = false
+/** 目录停靠在左侧时，拖拽按位移计算宽度（左右两条边都不贴窗口） */
+let startX = 0
+let startWidth = 0
 
 function onPointerDown(event: PointerEvent): void {
+  // 左侧栏已收缩成图标轨，此时拖分管没有意义
+  if (props.side === 'left' && ui.leftCollapsed) return
   dragging = true
+  if (props.side === 'outline-left') {
+    startX = event.clientX
+    startWidth = ui.rightWidth
+  }
   ;(event.target as HTMLElement).setPointerCapture(event.pointerId)
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
@@ -21,7 +30,8 @@ function onPointerDown(event: PointerEvent): void {
 function onPointerMove(event: PointerEvent): void {
   if (!dragging) return
   if (props.side === 'left') ui.setLeftWidth(event.clientX)
-  else ui.setRightWidth(window.innerWidth - event.clientX)
+  else if (props.side === 'right') ui.setRightWidth(window.innerWidth - event.clientX)
+  else ui.setRightWidth(startWidth + (event.clientX - startX))
 }
 
 function onPointerUp(): void {
@@ -43,7 +53,7 @@ onBeforeUnmount(onPointerUp)
 <template>
   <div
     class="resizer"
-    :class="`${side}-resizer`"
+    :class="[`${side}-resizer`, { disabled: side === 'left' && ui.leftCollapsed }]"
     role="separator"
     aria-label="调整侧栏宽度"
     :aria-orientation="'vertical'"
