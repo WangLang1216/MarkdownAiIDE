@@ -29,6 +29,11 @@ export interface TabState {
   lastEditedAt: number
   /** 供界面显示的结果或错误说明。 */
   message: string | null
+  /**
+   * 文稿是否以只读状态打开：外部「用小彭友打开」与拖入标签栏的文稿默认只读。
+   * 标记挂在标签上，切换标签后仍保持；手动解锁或从应用内重新打开时清除。
+   */
+  readOnly: boolean
 }
 
 interface SyncState {
@@ -78,7 +83,8 @@ export const useDocumentsStore = defineStore('documents', () => {
       lastSavedAt: snapshot.existsOnDisk ? Date.now() : null,
       // 打开文稿不算“编辑”，避免刚打开就顶到「最近」最前面
       lastEditedAt: 0,
-      message: null
+      message: null,
+      readOnly: false
     }
     tabs.value = [...tabs.value, tab]
     if (activate || !activeId.value) activeId.value = snapshot.documentId
@@ -116,18 +122,33 @@ export const useDocumentsStore = defineStore('documents', () => {
   async function openDialog(): Promise<void> {
     const snapshots = await window.api.documents.openDialog()
     for (const snapshot of snapshots) {
-      upsert(snapshot, true)
+      const tab = upsert(snapshot, true)
+      // 从应用内主动打开同一文件时视为可编辑，清除之前外部打开留下的只读标记
+      tab.readOnly = false
       useUiStore().setLocked(false)
     }
   }
 
-  function upsertFromOutside(snapshot: DocumentSnapshot): void {
-    upsert(snapshot, true)
+  /**
+   * 从应用外打开文稿（系统「用小彭友打开」、第二实例）或拖入标签栏：
+   * 激活标签并置为只读，切换标签后仍保持；手动解锁后清除标记。
+   */
+  function upsertFromOutside(snapshot: DocumentSnapshot, readOnly = true): void {
+    const tab = upsert(snapshot, true)
+    tab.readOnly = readOnly
+    useUiStore().setLocked(readOnly)
+  }
+
+  /** 更新指定标签的只读标记，供手动解锁时清除 */
+  function setReadOnly(documentId: string, readOnly: boolean): void {
+    const tab = tabs.value.find((item) => item.snapshot.documentId === documentId)
+    if (tab) tab.readOnly = readOnly
   }
 
   async function openPath(path: string): Promise<void> {
     const snapshot = await window.api.documents.openPath(path)
-    upsert(snapshot, true)
+    const tab = upsert(snapshot, true)
+    tab.readOnly = false
     useUiStore().setLocked(false)
   }
 
@@ -500,6 +521,7 @@ export const useDocumentsStore = defineStore('documents', () => {
     hasDirty,
     hydrate,
     upsertFromOutside,
+    setReadOnly,
     openDialog,
     openPath,
     newUntitled,

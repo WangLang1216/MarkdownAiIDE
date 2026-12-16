@@ -66,7 +66,7 @@ export const useUiStore = defineStore('ui', () => {
   const aiCollapsed = ref(localStorage.getItem('moye.aiCollapsed') === '1')
   const mode = ref<EditorMode>((localStorage.getItem('moye.mode') as EditorMode) || 'live')
   const contentWidth = ref<ContentWidth>(readContentWidth())
-  // 锁定只作用于当次阅读：不持久化，打开或切换文稿时由 App 重置
+  // 锁定只作用于当次阅读：不持久化，切换文稿时由 App 按标签的 readOnly 标记重置
   const locked = ref(false)
   const zoom = ref(readNumber('moye.zoom', 100, 80, 140))
   /**

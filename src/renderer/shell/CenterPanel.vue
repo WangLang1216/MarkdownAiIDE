@@ -137,7 +137,7 @@ function onTabDragLeave(event: DragEvent): void {
   if (!tabDragDepth) tabDropActive.value = false
 }
 
-/** 拖入标签栏：逐个打开文稿，并以只读成稿状态展示，避免拖入即误改 */
+/** 拖入标签栏：逐个打开文稿，并以只读状态打开，避免拖入即误改 */
 async function onTabDrop(event: DragEvent): Promise<void> {
   if (isTabDrag(event)) {
     const source = event.dataTransfer?.getData(TAB_DRAG_TYPE)
@@ -167,17 +167,14 @@ async function onTabDrop(event: DragEvent): Promise<void> {
     try {
       // 拖入属于显式授权：允许打开工作区外的文稿，标签标题沿用文件名
       const snapshot = await window.api.documents.openDropped(path)
-      documents.upsertFromOutside(snapshot)
+      documents.upsertFromOutside(snapshot, true)
       opened += 1
     } catch (error) {
       ui.toast((error as Error).message || `打开 ${file.name} 失败`, 'error')
     }
   }
   if (!opened) return
-  // 等 activeId 的监听先跑完（切换文稿会解锁），再把拖入的文稿置为锁定阅读
-  await nextTick()
-  ui.setLocked(true)
-  ui.toast(opened > 1 ? `已打开 ${opened} 个文件，当前文稿已锁定` : '已打开文件并锁定阅读', 'success', 2000)
+  ui.toast(opened > 1 ? `已打开 ${opened} 个文件，当前文稿已设为只读` : '已打开文件并设为只读', 'success', 2000)
 }
 
 /** 刷新标签区的溢出与左右可滚动状态，供箭头显隐与禁用 */
@@ -419,7 +416,7 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
         >
           <Icon name="plus" :size="14" />
         </button>
-        <span v-if="tabDropActive" class="tabs-drop-hint" aria-hidden="true"> 松开以打开并锁定阅读 </span>
+        <span v-if="tabDropActive" class="tabs-drop-hint" aria-hidden="true"> 松开以只读打开 </span>
       </div>
 
       <template v-if="documents.activeTab">

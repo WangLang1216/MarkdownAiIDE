@@ -10,7 +10,13 @@ import { editorApi } from './editorApi'
 /** 切换页面锁定，并说明锁定后的行为，避免误以为编辑器失灵。 */
 export function togglePageLock(): boolean {
   const ui = useUiStore()
+  const documents = useDocumentsStore()
   const locked = ui.toggleLock()
+  // 手动解锁只读文稿后清除标签上的只读标记，切换标签回来仍可继续编辑
+  if (!locked) {
+    const tab = documents.activeTab
+    if (tab?.readOnly) documents.setReadOnly(tab.snapshot.documentId, false)
+  }
   ui.toast(
     locked ? '页面已锁定：只读，点击内容不会再回到源码' : '已解锁，可以继续编辑',
     locked ? 'info' : 'success',

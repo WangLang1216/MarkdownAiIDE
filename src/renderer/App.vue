@@ -56,10 +56,11 @@ const appIcon = computed(() => brandIcon(settings.isDark))
 
 const recoveryList = computed(() => documents.recoveries.slice(0, 3))
 
-// 打开或切换文稿时回到可编辑状态：锁定只作用于当次阅读，不跨文件延续
+// 切换文稿时按标签自身的只读标记决定是否只读：外部打开/拖入的文稿保持只读，
+// 普通文稿的手动锁定只在当次阅读生效，不跨标签延续
 watch(
   () => documents.activeId,
-  () => ui.setLocked(false)
+  () => ui.setLocked(documents.activeTab?.readOnly ?? false)
 )
 
 /** 将桌面进程广播分发给相应状态库，并登记取消订阅回调。 */
@@ -70,8 +71,9 @@ function subscribe(): void {
     window.api.on.documentChanged((event) => documents.applySnapshot(event.snapshot, event.origin)),
     window.api.on.documentConflict((event) => documents.setConflict(event.conflict)),
     window.api.on.documentOpened((snapshot) => {
-      // 外部打开（双击文件、第二实例）必须立刻成为当前文稿，并让侧栏定位到它
-      documents.upsertFromOutside(snapshot)
+      // 外部打开（双击文件、第二实例）必须立刻成为当前文稿并进入只读状态，
+      // 同时让侧栏定位到它，避免误改工作区外的文件
+      documents.upsertFromOutside(snapshot, true)
       workspace.revealDocument(snapshot.workspaceId, snapshot.relativePath)
     }),
     window.api.on.settingsChanged((next) => {
