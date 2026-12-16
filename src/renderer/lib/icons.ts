@@ -45,6 +45,7 @@ export const ICON_PATHS: Record<string, string> = {
   shield: '<path d="m12 2 8 3v7c0 5-8 10-8 10S4 17 4 12V5zM8 12l3 3 5-6"/>',
   'arrow-up': '<path d="M12 20V4m-6 6 6-6 6 6"/>',
   'panel-right': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+  'panel-left': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   power: '<path d="M12 3v9"/><path d="M7 6.5a7 7 0 1 0 10 0"/>',

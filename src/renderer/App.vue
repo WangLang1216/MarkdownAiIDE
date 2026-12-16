@@ -48,6 +48,9 @@ const appStyle = computed(() => ({
   '--editor-zoom': String(ui.zoom / 100)
 }))
 
+/** 专注模式下允许把左侧元素区整个收起，正文直接占满窗口 */
+const leftPanelVisible = computed(() => !(ui.focusMode && ui.focusLeftHidden))
+
 // 启动页图标跟随主题：浅色用白底、深色用深色底
 const appIcon = computed(() => brandIcon(settings.isDark))
 
@@ -199,8 +202,8 @@ onBeforeUnmount(() => {
     </div>
 
     <main class="workspace" :class="ui.workspaceClass">
-      <LeftPanel :focus="ui.focusMode" />
-      <Resizer side="left" />
+      <LeftPanel v-if="leftPanelVisible" :focus="ui.focusMode" />
+      <Resizer v-if="leftPanelVisible" side="left" />
       <template v-if="ui.outlineVisible && ui.outlineSide === 'left'">
         <OutlinePanel />
         <Resizer side="outline-left" />

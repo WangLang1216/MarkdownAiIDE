@@ -131,6 +131,11 @@
   grid-template-columns: minmax(0, 1fr) 1px var(--right);
 }
 
+/* 专注模式隐藏元素区 + 目录停靠左侧：正文从窗口左边缘开始，目录紧贴正文 */
+.workspace.left-hidden.outline-left {
+  grid-template-columns: var(--right) 1px minmax(0, 1fr);
+}
+
 .workspace.outline-hidden {
   grid-template-columns: var(--left) 1px minmax(0, 1fr);
 }
@@ -188,11 +193,18 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 始终预留滚动条槽位：内容刚超出时滚动条出现，元素块不再横向被挤压跳一下 */
+  scrollbar-gutter: stable;
   padding-right: 2px;
 }
 
+/* 细滚动条：始终占 5px 槽位，拇指更窄，出现时不再让元素块横向跳动 */
 .left-panel > section::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
+}
+
+.left-panel > section::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .left-panel > section::-webkit-scrollbar-thumb {
@@ -542,12 +554,6 @@
   font-size: 10px;
   color: var(--muted);
   line-height: 1.7;
-}
-
-.sidebar-tip kbd {
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  padding: 0 3px;
 }
 
 .left-footer {
@@ -2315,14 +2321,6 @@ body.split-resizing .cm-content {
   overflow: hidden;
   text-overflow: ellipsis;
   flex-shrink: 0;
-}
-
-.outline-nav button .num {
-  color: color-mix(in srgb, var(--muted) 70%, transparent);
-  font-size: 10px;
-  font-weight: inherit;
-  font-variant-numeric: tabular-nums;
-  margin-right: 6px;
 }
 
 /* 三级标题层级：字号、字重、颜色逐级递减，层级一眼可分 */

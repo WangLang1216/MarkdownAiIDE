@@ -690,6 +690,19 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
       </button>
     </div>
 
+    <!-- 专注模式没有页签栏：留一行标题 + 隐藏按钮，正文可以完全铺开 -->
+    <div v-if="focus && !railMode" class="panel-top focus-panel-top">
+      <span class="focus-panel-title"><Icon name="blocks" :size="14" />元素</span>
+      <button
+        class="panel-collapse"
+        title="隐藏元素区"
+        aria-label="隐藏元素区"
+        @click="ui.setFocusLeftHidden(true)"
+      >
+        <Icon name="x" :size="13" />
+      </button>
+    </div>
+
     <section v-if="!railMode && activeTab === 'elements'">
       <div class="side-heading collapsible">
         <button
@@ -845,13 +858,6 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
             @click.stop
             >⠿</span
           >
-        </div>
-      </div>
-
-      <div class="sidebar-tip">
-        <Icon name="mouse" :size="15" />
-        <div>
-          写作，从一个元素开始<small>拖入正文，或输入 <kbd>/</kbd> 快速插入</small>
         </div>
       </div>
     </section>
@@ -1167,6 +1173,25 @@ async function openFolderInSystem(workspaceId: string, relativePath: string): Pr
 .searchbox input:focus-visible {
   outline: none;
 }
+
+/* 专注模式的元素区标题行：高度与页签栏接近，右侧是隐藏按钮 */
+.focus-panel-top {
+  flex: none;
+  height: 32px;
+  margin-bottom: 2px;
+}
+
+.focus-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
 .template-delete {
   position: absolute;
   right: 4px;

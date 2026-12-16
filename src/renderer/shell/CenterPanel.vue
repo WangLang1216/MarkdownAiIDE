@@ -448,6 +448,18 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
         </div>
 
         <button
+          v-if="ui.focusMode"
+          class="iconbtn focus-left-toggle"
+          :class="{ active: !ui.focusLeftHidden }"
+          :title="ui.focusLeftHidden ? '显示元素区' : '隐藏元素区'"
+          :aria-label="ui.focusLeftHidden ? '显示元素区' : '隐藏元素区'"
+          :aria-pressed="!ui.focusLeftHidden"
+          @click="ui.toggleFocusLeftHidden()"
+        >
+          <Icon name="panel-left" :size="15" />
+        </button>
+
+        <button
           class="iconbtn focus-toggle"
           :class="{ active: ui.focusMode }"
           :title="ui.focusMode ? '退出专注模式' : '专注模式'"
@@ -570,7 +582,8 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
 }
 
 /* 目录开关：打开时常亮，和状态栏原来的入口保持一致的动作 */
-.outline-toggle.active {
+.outline-toggle.active,
+.focus-left-toggle.active {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }

@@ -43,18 +43,6 @@ const activeId = computed(() => {
   return active?.sectionId ?? null
 })
 
-const h2Numbering = computed(() => {
-  const map = new Map<string, string>()
-  let count = 0
-  for (const node of outline.value) {
-    if (node.level === 2) {
-      count += 1
-      map.set(node.sectionId, String(count).padStart(2, '0'))
-    }
-  }
-  return map
-})
-
 const progress = computed(() => Math.round(ui.scrollRatio * 100))
 
 function jump(node: OutlineNode): void {
@@ -93,7 +81,6 @@ function jump(node: OutlineNode): void {
         :title="node.headingPath.join(' › ')"
         @click="jump(node)"
       >
-        <span v-if="node.level === 2" class="num">{{ h2Numbering.get(node.sectionId) }}</span>
         {{ node.title }}
       </button>
       <p v-if="!outline.length" class="outline-empty">当前文档还没有标题</p>

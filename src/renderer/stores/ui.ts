@@ -61,6 +61,8 @@ export const useUiStore = defineStore('ui', () => {
   /** 左侧栏（元素/文件）收缩为图标条 */
   const leftCollapsed = ref(localStorage.getItem('moye.leftCollapsed') === '1')
   const focusMode = ref(false)
+  /** 专注模式下隐藏左侧元素区：只影响本次专注，退出即还原 */
+  const focusLeftHidden = ref(false)
   const aiCollapsed = ref(localStorage.getItem('moye.aiCollapsed') === '1')
   const mode = ref<EditorMode>((localStorage.getItem('moye.mode') as EditorMode) || 'live')
   const contentWidth = ref<ContentWidth>(readContentWidth())
@@ -94,6 +96,8 @@ export const useUiStore = defineStore('ui', () => {
 
   const workspaceClass = computed(() => ({
     focus: focusMode.value,
+    // 只在专注模式生效：正文独占窗口，不留元素区占位
+    'left-hidden': focusMode.value && focusLeftHidden.value,
     'outline-hidden': !outlineVisible.value,
     'outline-left': outlineVisible.value && outlineSide.value === 'left'
   }))
@@ -147,7 +151,19 @@ export const useUiStore = defineStore('ui', () => {
       outlineVisible.value = true
       leftTab.value = 'elements'
       localStorage.setItem('moye.leftTab', 'elements')
+    } else {
+      // 退出专注时把元素区放回来，下次进入不会先看到一个空荡荡的左侧
+      focusLeftHidden.value = false
     }
+  }
+
+  /** 专注模式下隐藏/显示左侧元素区（非专注模式下该开关不生效） */
+  function setFocusLeftHidden(value: boolean): void {
+    focusLeftHidden.value = value
+  }
+
+  function toggleFocusLeftHidden(): void {
+    focusLeftHidden.value = !focusLeftHidden.value
   }
 
   function toggleAi(): void {
@@ -234,6 +250,7 @@ export const useUiStore = defineStore('ui', () => {
     outlineSide,
     leftCollapsed,
     focusMode,
+    focusLeftHidden,
     aiCollapsed,
     mode,
     contentWidth,
@@ -262,6 +279,8 @@ export const useUiStore = defineStore('ui', () => {
     setLeftCollapsed,
     toggleLeftCollapsed,
     toggleFocus,
+    setFocusLeftHidden,
+    toggleFocusLeftHidden,
     toggleAi,
     setAiCollapsed,
     setMode,
