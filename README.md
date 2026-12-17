@@ -69,7 +69,7 @@ Rust 工程位于 `src-tauri/`。模块地图、命令/事件契约、关键流�
 
 ## 安装与启动
 
-1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `小彭友_2.0.0_x64-setup.exe`。
+1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-2.0.0-x64-Setup.exe`。
 2. 运行安装程序，按向导选择安装目录。
 3. 从开始菜单或桌面快捷方式打开「小彭友」。通过「文件」打开 Markdown 文稿或工作区，也可以将 Markdown 文件拖到标签栏，或直接双击 `.md` 文件。
 
@@ -102,7 +102,7 @@ npm run tauri:build   # 构建 NSIS 安装包，输出到 src-tauri/target/relea
 | `cd src-tauri && cargo check` | 检查 Rust 主进程（MSVC 目标） |
 | `cd src-tauri && cargo test --lib` | 运行 Rust 纯逻辑单元测试（24 项） |
 
-发布新版时，先同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 的版本号，运行 `npm run tauri:build`，再把生成的 `小彭友_<版本>_x64-setup.exe`、源码 ZIP 与 `SHA256SUMS.txt` 上传到对应的 GitHub 正式发行版；应用内自动更新会读取 GitHub Releases 的最新稳定版本并下载 `.exe/.msi` 资产。
+发布新版时，先同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 的版本号，运行 `npm run tauri:build`，再把生成的安装包（发布资产名统一为 `MarkdownAiIDE-<版本>-x64-Setup.exe`）、源码 ZIP 与 `SHA256SUMS.txt` 上传到对应的 GitHub 正式发行版；应用内自动更新会读取 GitHub Releases 的最新稳定版本并下载 `.exe/.msi` 资产。
 
 <details>
 <summary>Electron 历史基线（<code>main</code> 分支）</summary>

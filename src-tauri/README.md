@@ -114,7 +114,7 @@ cd src-tauri && cargo test --lib  # Rust 纯逻辑单测（24 项）
 - `cargo check --target x86_64-pc-windows-msvc` 零警告；
 - `cargo test --lib` 24 项通过（含 UTF-16 偏移、大纲锚点、表格渲染、插入规划、差异、参考引注、续写清理、联网地址拦截、提案冻结与审阅等）；
 - `cargo build --target x86_64-pc-windows-msvc`（debug/release）成功链接；
-- `npm run tauri:build` 成功生成 NSIS 安装包：`src-tauri/target/release/bundle/nsis/小彭友_1.0.15_x64-setup.exe`（约 6.32 MB）与 release 可执行文件 `moye-markdown-ide.exe`（约 12 MB）。打包目标已收敛为 `nsis`（避免额外下载 WiX）。
+- `npm run tauri:build` 成功生成 NSIS 安装包：`src-tauri/target/release/bundle/nsis/小彭友_2.0.0_x64-setup.exe`（约 6.32 MB；发布资产名 `MarkdownAiIDE-2.0.0-x64-Setup.exe`）与 release 可执行文件 `moye-markdown-ide.exe`（约 12 MB）。打包目标已收敛为 `nsis`（避免额外下载 WiX）。
 
 ## 安全边界
 

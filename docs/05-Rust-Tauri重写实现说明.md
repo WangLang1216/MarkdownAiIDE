@@ -208,7 +208,7 @@ agent_start(input)
 - `cargo check --target x86_64-pc-windows-msvc`：通过，零警告；`cargo fmt --check` 通过。
 - `cargo test --lib`：24 项 Rust 纯逻辑测试通过（偏移/大纲/表格/规划/差异/引注/续写/联网校验/提案冻结与审阅等）。
 - `cargo build --target x86_64-pc-windows-msvc`：debug 与 release 可执行文件成功链接。
-- `npm run tauri:build`：Release NSIS 安装包构建成功——`src-tauri/target/release/bundle/nsis/小彭友_1.0.15_x64-setup.exe`（6.32 MB），release 可执行文件 `moye-markdown-ide.exe` 约 12 MB。默认打包目标已收敛为 `nsis`，避免额外依赖 WiX 下载。
+- `npm run tauri:build`：Release NSIS 安装包构建成功——本地产物 `src-tauri/target/release/bundle/nsis/小彭友_2.0.0_x64-setup.exe`（6.32 MB；发布资产名为 `MarkdownAiIDE-2.0.0-x64-Setup.exe`），release 可执行文件 `moye-markdown-ide.exe` 约 12 MB。默认打包目标已收敛为 `nsis`，避免额外依赖 WiX 下载。
 
 > 说明：本机工具链为 Rust `stable-x86_64-pc-windows-msvc` + Visual Studio Build Tools 2026（MSVC 14.51）+ Windows 11 SDK 10.0.26100 + WebView2 Runtime。
 
