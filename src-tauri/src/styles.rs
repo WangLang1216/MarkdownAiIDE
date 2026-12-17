@@ -113,6 +113,68 @@ impl StyleService {
         self.persist()
     }
 
+    /// 风格配置集合摘要：配置变化会让旧候选/提案失效。
+    pub fn digest(&self, profile_id: Option<&str>) -> String {
+        let Some(id) = profile_id.filter(|value| !value.trim().is_empty()) else {
+            return crate::utils::sha256_hex(b"none");
+        };
+        let Some(profile) = self
+            .profiles
+            .iter()
+            .find(|item| item.get("profileId").and_then(Value::as_str) == Some(id))
+        else {
+            return crate::utils::sha256_hex(b"none");
+        };
+        crate::utils::sha256_hex(profile.to_string().as_bytes())
+    }
+
+    /// 把选中的风格配置转成提示词可读描述；未选择时返回 None。
+    pub fn describe(&self, profile_id: Option<&str>) -> Option<String> {
+        let id = profile_id.filter(|value| !value.trim().is_empty())?;
+        let profile = self
+            .profiles
+            .iter()
+            .find(|item| item.get("profileId").and_then(Value::as_str) == Some(id))?;
+        let mut lines = vec![format!(
+            "写作风格：{}",
+            profile
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("自定义")
+        )];
+        for (field, label) in [
+            ("tone", "语气"),
+            ("audience", "目标读者"),
+            ("language", "语言"),
+        ] {
+            if let Some(value) = profile.get(field).and_then(Value::as_str) {
+                if !value.trim().is_empty() {
+                    lines.push(format!("- {label}：{value}"));
+                }
+            }
+        }
+        if let Some(terminology) = profile.get("terminology").and_then(Value::as_object) {
+            if !terminology.is_empty() {
+                let pairs: Vec<String> = terminology
+                    .iter()
+                    .map(|(key, value)| format!("{key} → {}", value.as_str().unwrap_or("")))
+                    .collect();
+                lines.push(format!("- 术语写法：{}", pairs.join("；")));
+            }
+        }
+        if let Some(structures) = profile.get("preferredStructures").and_then(Value::as_array) {
+            let list: Vec<String> = structures
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            if !list.is_empty() {
+                lines.push(format!("- 偏好结构：{}", list.join("、")));
+            }
+        }
+        Some(lines.join("\n"))
+    }
+
     fn persist(&self) -> AppResult<()> {
         let raw =
             serde_json::to_vec_pretty(&json!({ "profiles": self.profiles })).map_err(|error| {

@@ -23,8 +23,9 @@ export default defineConfig({
     strictPort: true
   },
   build: {
+    // 保留历史带哈希资源：入口 index.html 每次引用新文件名，避免大目录清理受限
     outDir: resolve('out/renderer'),
-    emptyOutDir: true,
+    emptyOutDir: false,
     target: 'es2021',
     rollupOptions: {
       input: resolve('src/renderer/index.html')

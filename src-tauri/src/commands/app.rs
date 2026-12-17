@@ -3,21 +3,14 @@
 use crate::error::{AppError, AppResult};
 use crate::events::{emit, EVENT_CLOSE_REQUESTED};
 use crate::exports;
+use crate::fileicon;
 use crate::state::AppState;
 use crate::utils::now_millis;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
-
-fn idle_update_state(message: &str) -> Value {
-    json!({
-        "phase": "idle",
-        "release": null,
-        "percent": 0,
-        "message": message
-    })
-}
 
 /// 返回应用与运行时信息。
 #[tauri::command]
@@ -134,28 +127,53 @@ pub async fn app_write_clipboard_text(app: AppHandle, text: String) -> AppResult
     })
 }
 
-/// 写入剪贴板图片：当前分支尚未接入图片解码，返回明确的能力缺失错误。
+/// 写入图片到系统剪贴板：支持 data URL 与本地文件路径。
 #[tauri::command]
-pub async fn app_write_clipboard_image(_src: String) -> AppResult<()> {
-    Err(AppError::new(
-        "CAPABILITY_MISSING",
-        "Tauri 分支暂未接入图片剪贴板，请先在 Electron 稳定版使用。",
-    ))
+pub async fn app_write_clipboard_image(app: AppHandle, src: String) -> AppResult<()> {
+    let trimmed = src.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::invalid_input("图片地址不能为空。"));
+    }
+    let bytes: Vec<u8> = if let Some(rest) = trimmed.strip_prefix("data:") {
+        let (meta, payload) = rest
+            .split_once(',')
+            .ok_or_else(|| AppError::invalid_input("图片 data URL 格式不正确。"))?;
+        if meta.contains(";base64") {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD
+                .decode(payload)
+                .map_err(|error| {
+                    AppError::invalid_input("图片 base64 解码失败。")
+                        .with_details(error.to_string())
+                })?
+        } else {
+            payload.as_bytes().to_vec()
+        }
+    } else {
+        let path = std::path::Path::new(trimmed);
+        if !path.is_file() {
+            return Err(AppError::invalid_input("图片文件不存在。"));
+        }
+        std::fs::read(path).map_err(|error| {
+            AppError::invalid_input("读取图片失败。").with_details(error.to_string())
+        })?
+    };
+    if bytes.len() > 16 * 1024 * 1024 {
+        return Err(AppError::invalid_input("图片超过 16MB 限制。"));
+    }
+    let image = tauri::image::Image::from_bytes(&bytes).map_err(|error| {
+        AppError::invalid_input("无法解码图片（需要 PNG/JPEG 等受支持格式）。")
+            .with_details(error.to_string())
+    })?;
+    app.clipboard().write_image(&image).map_err(|error| {
+        AppError::new("UNKNOWN", "写入剪贴板图片失败。").with_details(error.to_string())
+    })
 }
 
-/// 切换资源管理器 .md 图标：当前分支尚未接入注册表图标改写。
+/// 切换资源管理器 .md 图标：只改当前用户级 ProgID 默认图标。
 #[tauri::command]
-pub async fn app_apply_file_icon(id: String) -> AppResult<Value> {
-    if !matches!(
-        id.as_str(),
-        "page-markdown" | "page-lines" | "page-heading" | "badge-m" | "page-outline"
-    ) {
-        return Err(AppError::invalid_input("未知的文稿图标。"));
-    }
-    Ok(json!({
-        "ok": false,
-        "message": "Tauri 分支暂未接入资源管理器图标关联改写，保留当前系统关联图标。"
-    }))
+pub async fn app_apply_file_icon(state: State<'_, AppState>, id: String) -> AppResult<Value> {
+    Ok(fileicon::apply(&state.app, &state.paths, &id))
 }
 
 /// 关闭询问的最终选择：记住偏好并执行隐藏或退出。
@@ -194,36 +212,32 @@ pub async fn app_renderer_ready(state: State<'_, AppState>) -> AppResult<()> {
     Ok(())
 }
 
-/// 更新状态查询（当前分支未接入自动更新签名通道）。
+/// 更新状态查询：返回当前更新流程快照。
 #[tauri::command]
-pub async fn update_state() -> AppResult<Value> {
-    Ok(idle_update_state(
-        "Tauri 分支尚未接入自动更新，请使用 Electron 稳定版接收更新。",
-    ))
+pub async fn update_state(state: State<'_, AppState>) -> AppResult<Value> {
+    Ok(state.updater.snapshot())
 }
 
-/// 手动检查更新。
+/// 手动检查 GitHub 公开发行版。
 #[tauri::command]
-pub async fn update_check() -> AppResult<Value> {
-    Ok(json!({
-        "phase": "idle",
-        "release": null,
-        "percent": 0,
-        "message": "Tauri 分支尚未接入自动更新，请手动从 GitHub Releases 下载。"
-    }))
+pub async fn update_check(state: State<'_, AppState>) -> AppResult<Value> {
+    let updater = Arc::clone(&state.updater);
+    let app = state.app.clone();
+    Ok(updater.check(&app).await)
 }
 
+/// 下载更新安装包并广播进度。
 #[tauri::command]
-pub async fn update_download() -> AppResult<Value> {
-    Ok(idle_update_state("当前没有可下载的更新。"))
+pub async fn update_download(state: State<'_, AppState>) -> AppResult<Value> {
+    let updater = Arc::clone(&state.updater);
+    let app = state.app.clone();
+    Ok(updater.download(app).await)
 }
 
+/// 启动已下载的更新安装程序并退出应用。
 #[tauri::command]
-pub async fn update_install() -> AppResult<()> {
-    Err(AppError::new(
-        "CAPABILITY_MISSING",
-        "当前分支未接入自动安装更新。",
-    ))
+pub async fn update_install(state: State<'_, AppState>) -> AppResult<()> {
+    state.updater.install(&state.app)
 }
 
 /// 接收渲染端回传的编辑器桥响应。

@@ -81,39 +81,7 @@ pub async fn providers_set_default(
 
 fn build_web_status(state: &AppState) -> Value {
     let settings = state.settings.lock().unwrap().get();
-    let enabled = settings
-        .pointer("/web/enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let provider = settings
-        .pointer("/web/provider")
-        .and_then(Value::as_str)
-        .unwrap_or("tavily")
-        .to_string();
-    let endpoint = settings
-        .pointer("/web/endpoint")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let allow_fetch = settings
-        .pointer("/web/allowFetch")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let allow_browser = settings
-        .pointer("/web/allowBrowser")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let has_secret = provider == "searxng" || state.secrets.has(WEB_SECRET_REF);
-    let ready = enabled && ((provider == "searxng" && !endpoint.is_empty()) || has_secret);
-    json!({
-        "enabled": enabled,
-        "provider": provider,
-        "hasSecret": if provider == "searxng" { false } else { has_secret },
-        "endpoint": endpoint,
-        "allowFetch": allow_fetch,
-        "allowBrowser": allow_browser,
-        "ready": ready
-    })
+    crate::web::status(&settings, &state.secrets)
 }
 
 #[tauri::command]
@@ -137,16 +105,17 @@ pub async fn web_clear_secret(state: State<'_, AppState>) -> AppResult<Value> {
     Ok(build_web_status(state.inner()))
 }
 
-/// 联网检索连通性测试：Tauri 分支尚未接入搜索服务实现，返回明确错误。
+/// 联网检索连通性测试：按当前配置检索 3 条结果。
 #[tauri::command]
-pub async fn web_test(_state: State<'_, AppState>, query: String) -> AppResult<Value> {
-    Err(AppError::new(
-        "PROVIDER_NOT_CONFIGURED",
-        format!(
-            "联网检索在 Tauri 分支中待接入（已收到查询：{}）。",
-            query.chars().take(40).collect::<String>()
-        ),
-    ))
+pub async fn web_test(state: State<'_, AppState>, query: String) -> AppResult<Value> {
+    let keyword = query.trim();
+    let keyword = if keyword.is_empty() {
+        "今天的科技新闻"
+    } else {
+        keyword
+    };
+    let settings = state.settings.lock().unwrap().get();
+    crate::web::search(&settings, &state.secrets, keyword, &json!({ "limit": 3 })).await
 }
 
 /* -------------------------------- 风格 -------------------------------- */
@@ -173,9 +142,19 @@ pub async fn themes_list(state: State<'_, AppState>) -> AppResult<Value> {
     Ok(state.themes.list())
 }
 
+/// 选择 Typora 主题 CSS 并导入：返回 `{ theme, report }`，取消选择时返回 null。
 #[tauri::command]
-pub async fn themes_import() -> AppResult<Value> {
-    Ok(Value::Null)
+pub async fn themes_import(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<Value> {
+    let Some(path) = crate::commands::pick_file(
+        &app,
+        "选择 Typora 主题 CSS",
+        vec![("CSS 主题".to_string(), vec!["css".to_string()])],
+    )
+    .await
+    else {
+        return Ok(Value::Null);
+    };
+    state.themes.import_css(&path)
 }
 
 #[tauri::command]

@@ -6,20 +6,28 @@
 mod agent;
 mod attachments;
 mod bridge;
+mod changes;
 mod commands;
 mod documents;
 mod error;
 mod events;
 mod exports;
+mod fileicon;
+mod markdown;
 mod paths;
+mod prediction;
 mod providers;
 mod references;
+mod runtime;
 mod secrets;
 mod settings;
 mod state;
 mod styles;
 mod themes;
+mod updater;
 mod utils;
+mod watcher;
+mod web;
 mod workspace;
 
 use crate::commands::documents::open_document_for_state;
@@ -282,6 +290,27 @@ pub fn run() {
             }
             app.manage(state);
             let _ = setup_tray(app.handle());
+            // 工作区监听与启动后静默检查更新（受 appBehavior.autoUpdate 控制）
+            crate::watcher::start(app.handle().clone());
+            {
+                let updater = app.state::<AppState>().updater.clone();
+                let handle_auto = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                    let auto = handle_auto
+                        .state::<AppState>()
+                        .settings
+                        .lock()
+                        .unwrap()
+                        .get()
+                        .pointer("/appBehavior/autoUpdate")
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(true);
+                    if auto {
+                        let _ = updater.check(&handle_auto).await;
+                    }
+                });
+            }
             if let Some(window) = app.get_webview_window("main") {
                 // 拦截系统关闭事件（Alt+F4 / 任务栏关闭），与自定义标题栏关闭共用设置
                 let close_window = window.clone();

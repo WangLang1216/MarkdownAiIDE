@@ -33,7 +33,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "resources": [
+      "icons/md-icons/*"
+    ],
+    "targets": [
+      "nsis"
+    ],
     "category": "Productivity",
     "shortDescription": "本地优先的 Markdown 桌面编辑器",
     "longDescription": "小彭友是一款本地优先的 Markdown 桌面编辑器，内置文档 Agent，支持实时渲染、工作区管理、主题与多格式导出。",
@@ -47,7 +52,10 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["md", "markdown"],
+        "ext": [
+          "md",
+          "markdown"
+        ],
         "name": "MarkdownAiIDE.markdown",
         "description": "Markdown 文档",
         "role": "Editor"
@@ -56,7 +64,10 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["SimpChinese", "English"],
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
         "displayLanguageSelector": false
       }
     }

@@ -77,8 +77,52 @@ impl EditorBridge {
         }
     }
 
+    /// 发送带修订约束的编辑事务；未收到确认或编辑器拒绝时返回冲突错误。
+    pub async fn apply(
+        &self,
+        app: &AppHandle,
+        document_id: &str,
+        expected_revision: u64,
+        edits: Vec<serde_json::Value>,
+        reveal: Option<serde_json::Value>,
+    ) -> AppResult<Value> {
+        let mut payload = json!({
+            "requestId": crate::utils::new_id("req"),
+            "type": "apply",
+            "documentId": document_id,
+            "expectedRevision": expected_revision,
+            "undoGroupId": crate::utils::new_id("undo"),
+            "edits": edits
+        });
+        if let Some(reveal) = reveal {
+            payload["reveal"] = reveal;
+        }
+        let response = self.request(app, payload, DEFAULT_TIMEOUT_MS).await?;
+        if response.get("ok").and_then(Value::as_bool) != Some(true) {
+            let message = response
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("编辑器拒绝了本次修改。")
+                .to_string();
+            return Err(AppError::new("REVISION_CONFLICT", message));
+        }
+        Ok(response)
+    }
+
+    /// 尽力让编辑器定位到指定区间；失败时忽略。
+    #[allow(dead_code)] // 独立的定位请求，应用事务内已携带 reveal
+    pub async fn reveal(&self, app: &AppHandle, document_id: &str, from: usize, to: usize) {
+        let payload = json!({
+            "requestId": crate::utils::new_id("req"),
+            "type": "reveal",
+            "documentId": document_id,
+            "from": from,
+            "to": to
+        });
+        let _ = self.request(app, payload, 2000).await;
+    }
+
     /// 请求渲染端同步指定文稿的最新缓冲区文本。
-    #[allow(dead_code)]
     pub async fn sync_text(&self, app: &AppHandle, document_id: &str) -> AppResult<String> {
         let response = self
             .request(

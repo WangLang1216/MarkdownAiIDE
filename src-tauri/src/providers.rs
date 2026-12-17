@@ -461,3 +461,313 @@ pub async fn chat_completion(
         .unwrap_or_default()
         .to_string())
 }
+
+/* ---------------------- 流式对话与工具调用 ---------------------- */
+
+use futures_util::StreamExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// 一次模型回合的聚合结果：正文与工具调用列表。
+#[derive(Debug, Clone, Default)]
+pub struct ChatTurn {
+    pub text: String,
+    pub tool_calls: Vec<Value>,
+}
+
+#[derive(Default)]
+struct ToolCallBuilder {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+/// 解析 `data:` 行并合并到增量结果。
+fn apply_stream_chunk(
+    data: &str,
+    text: &mut String,
+    builders: &mut Vec<ToolCallBuilder>,
+    on_delta: &mut (dyn FnMut(&str) + Send),
+) -> bool {
+    if data == "[DONE]" {
+        return true;
+    }
+    let Ok(value) = serde_json::from_str::<Value>(data) else {
+        return false;
+    };
+    if let Some(error) = value.get("error") {
+        let _message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("模型服务返回错误。");
+        return false;
+    }
+    let Some(choice) = value.get("choices").and_then(|c| c.get(0)) else {
+        return false;
+    };
+    let delta = choice.get("delta").cloned().unwrap_or(Value::Null);
+    let content_value = delta
+        .get("content")
+        .cloned()
+        .or_else(|| choice.pointer("/message/content").cloned());
+    let mut piece = String::new();
+    if let Some(content_value) = content_value {
+        if let Some(text_value) = content_value.as_str() {
+            piece.push_str(text_value);
+        } else if let Some(parts) = content_value.as_array() {
+            for part in parts {
+                if let Some(part_text) = part.get("text").and_then(Value::as_str) {
+                    piece.push_str(part_text);
+                }
+            }
+        }
+    }
+    if !piece.is_empty() {
+        text.push_str(&piece);
+        on_delta(&piece);
+    }
+    let tool_calls = delta
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .cloned()
+        .or_else(|| {
+            choice
+                .pointer("/message/tool_calls")
+                .and_then(Value::as_array)
+                .cloned()
+        });
+    if let Some(list) = tool_calls {
+        for (position, call) in list.iter().enumerate() {
+            let index = call
+                .get("index")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(position);
+            while builders.len() <= index {
+                builders.push(ToolCallBuilder::default());
+            }
+            let builder = &mut builders[index];
+            if let Some(id) = call.get("id").and_then(Value::as_str) {
+                if !id.is_empty() {
+                    builder.id = id.to_string();
+                }
+            }
+            if let Some(name) = call.pointer("/function/name").and_then(Value::as_str) {
+                builder.name.push_str(name);
+            }
+            if let Some(arguments) = call.pointer("/function/arguments").and_then(Value::as_str) {
+                builder.arguments.push_str(arguments);
+            }
+        }
+    }
+    false
+}
+
+/// 发起一次带工具定义的流式 Chat Completions 请求。
+///
+/// `on_delta` 会在每个文本增量到达时被调用；函数返回聚合后的文本与
+/// 标准化的工具调用列表 `[{callId, name, arguments}]`。取消标记为真时返回 `CANCELLED`。
+pub async fn chat_stream(
+    config: &ProviderConfig,
+    secrets: &SecretService,
+    messages: &[Value],
+    tools: &[Value],
+    max_tokens: u32,
+    temperature: f64,
+    cancelled: &Arc<AtomicBool>,
+    on_delta: &mut (dyn FnMut(&str) + Send),
+) -> AppResult<ChatTurn> {
+    if config.kind == "mock" {
+        let prompt = messages
+            .iter()
+            .rev()
+            .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+            .and_then(|message| message.get("content").and_then(Value::as_str))
+            .unwrap_or("");
+        let reply = format!(
+            "（演示回复）已收到：{}",
+            prompt.chars().take(80).collect::<String>()
+        );
+        on_delta(&reply);
+        return Ok(ChatTurn {
+            text: reply,
+            tool_calls: Vec::new(),
+        });
+    }
+    let api_key = secrets
+        .get(&config.provider_id)
+        .ok_or_else(|| AppError::new("PROVIDER_AUTH", "模型服务尚未配置密钥。"))?;
+    let endpoint = chat_endpoint(&config.base_url);
+    let mut body = serde_json::Map::new();
+    body.insert("model".into(), json!(config.model));
+    body.insert("messages".into(), json!(messages));
+    body.insert("stream".into(), json!(true));
+    body.insert("max_tokens".into(), json!(max_tokens));
+    body.insert("temperature".into(), json!(temperature));
+    if !tools.is_empty() {
+        body.insert("tools".into(), json!(tools));
+        body.insert("tool_choice".into(), json!("auto"));
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|error| {
+            AppError::new("PROVIDER_ERROR", "创建 HTTP 客户端失败。")
+                .with_details(error.to_string())
+        })?;
+    let response = client
+        .post(&endpoint)
+        .bearer_auth(api_key)
+        .json(&Value::Object(body))
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                AppError::new("PROVIDER_TIMEOUT", "模型服务响应超时。")
+            } else {
+                AppError::new("PROVIDER_ERROR", "无法连接模型服务。")
+                    .with_details(error.to_string())
+            }
+        })?;
+    let status = response.status();
+    if status.as_u16() == 401 || status.as_u16() == 403 {
+        return Err(AppError::new(
+            "PROVIDER_AUTH",
+            "模型服务认证失败，请检查密钥。",
+        ));
+    }
+    if status.as_u16() == 429 {
+        return Err(AppError::new(
+            "PROVIDER_RATE_LIMIT",
+            "模型服务限流，请稍后重试。",
+        ));
+    }
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        return Err(
+            AppError::new("PROVIDER_ERROR", "模型服务返回错误。").with_details(format!(
+                "HTTP {status}: {}",
+                text.chars().take(200).collect::<String>()
+            )),
+        );
+    }
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+    let mut text = String::new();
+    let mut builders: Vec<ToolCallBuilder> = Vec::new();
+
+    if content_type.contains("text/event-stream") {
+        let mut stream = response.bytes_stream();
+        let mut buffer: Vec<u8> = Vec::new();
+        let mut done = false;
+        while !done {
+            if cancelled.load(Ordering::SeqCst) {
+                return Err(AppError::new("CANCELLED", "任务已取消。"));
+            }
+            match tokio::time::timeout(Duration::from_millis(250), stream.next()).await {
+                Err(_) => continue,
+                Ok(None) => break,
+                Ok(Some(Err(error))) => {
+                    return Err(AppError::new("PROVIDER_ERROR", "读取模型响应流失败。")
+                        .with_details(error.to_string()));
+                }
+                Ok(Some(Ok(chunk))) => {
+                    buffer.extend_from_slice(&chunk);
+                    while let Some(position) = buffer.iter().position(|byte| *byte == b'\n') {
+                        let line_bytes: Vec<u8> = buffer.drain(..=position).collect();
+                        let line = String::from_utf8_lossy(&line_bytes);
+                        let line = line.trim();
+                        let Some(data) = line.strip_prefix("data:") else {
+                            continue;
+                        };
+                        let data = data.trim();
+                        if data.is_empty() {
+                            continue;
+                        }
+                        if apply_stream_chunk(data, &mut text, &mut builders, on_delta) {
+                            done = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        let raw = response.text().await.map_err(|error| {
+            AppError::new("PROVIDER_ERROR", "读取模型响应失败。").with_details(error.to_string())
+        })?;
+        let value: Value = serde_json::from_str(&raw).map_err(|error| {
+            AppError::new("PROVIDER_ERROR", "模型响应无法解析。").with_details(error.to_string())
+        })?;
+        if let Some(content) = value
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+        {
+            text.push_str(content);
+            if !content.is_empty() {
+                on_delta(content);
+            }
+        }
+        if let Some(calls) = value
+            .pointer("/choices/0/message/tool_calls")
+            .and_then(Value::as_array)
+        {
+            for call in calls {
+                builders.push(ToolCallBuilder {
+                    id: call
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    name: call
+                        .pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    arguments: call
+                        .pointer("/function/arguments")
+                        .and_then(Value::as_str)
+                        .unwrap_or("{}")
+                        .to_string(),
+                });
+            }
+        }
+    }
+
+    let tool_calls = builders
+        .into_iter()
+        .enumerate()
+        .filter(|(_, item)| !item.name.is_empty())
+        .map(|(index, mut item)| {
+            if item.id.is_empty() {
+                item.id = format!("call_{index}");
+            }
+            if item.arguments.trim().is_empty() {
+                item.arguments = "{}".to_string();
+            }
+            json!({
+                "callId": item.id,
+                "name": item.name,
+                "arguments": item.arguments
+            })
+        })
+        .collect();
+    Ok(ChatTurn { text, tool_calls })
+}
+
+/// 计算 Chat Completions 端点：兼容带 `/v1` 的根地址与完整地址。
+pub fn chat_endpoint(base_url: &str) -> String {
+    let trimmed = base_url.trim_end_matches('/');
+    if trimmed.ends_with("/chat/completions") {
+        return trimmed.to_string();
+    }
+    if trimmed.ends_with("/v1") {
+        format!("{trimmed}/chat/completions")
+    } else {
+        format!("{trimmed}/v1/chat/completions")
+    }
+}

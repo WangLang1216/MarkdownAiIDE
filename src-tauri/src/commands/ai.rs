@@ -1,8 +1,9 @@
-//! AI 相关 commands：Agent、附件、参考材料、续写与变更提案入口。
+//! AI 相关 commands：Agent、变更审阅、附件、参考材料、联网与光标续写。
 
 use crate::commands::{pick_files, to_value};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
+use crate::web;
 use serde_json::{json, Value};
 use tauri::State;
 
@@ -10,54 +11,19 @@ use tauri::State;
 
 #[tauri::command]
 pub async fn agent_start(state: State<'_, AppState>, input: Value) -> AppResult<Value> {
-    let provider_id = input
-        .get("providerId")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let provider = {
-        let providers = state.providers.lock().unwrap();
-        match provider_id {
-            Some(id) => providers.get(&id)?,
-            None => providers.get_default()?,
-        }
-    };
-    let document_id = input
-        .get("documentId")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let (document_title, context) = match document_id.as_deref() {
-        Some(id) => {
-            let documents = state.documents.lock().unwrap();
-            match documents.snapshot(id) {
-                Ok(snapshot) => (Some(snapshot.title), Some(snapshot.text)),
-                Err(_) => (None, None),
-            }
-        }
-        None => (None, None),
-    };
-    let mut enriched = input;
-    if let Some(title) = document_title {
-        enriched["documentTitle"] = json!(title);
-    }
-    let task_id = state.agent.start(
-        state.app.clone(),
-        &enriched,
-        provider,
-        state.secrets.clone(),
-        context,
-    )?;
+    let task_id = state.agent.start(state.app.clone(), &input)?;
     Ok(json!({ "taskId": task_id }))
 }
 
 #[tauri::command]
 pub async fn agent_cancel(state: State<'_, AppState>, task_id: String) -> AppResult<()> {
-    state.agent.cancel(&task_id);
+    state.agent.cancel(&state.app, &task_id);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn agent_answer(_state: State<'_, AppState>, _answer: Value) -> AppResult<()> {
-    Ok(())
+pub async fn agent_answer(state: State<'_, AppState>, answer: Value) -> AppResult<()> {
+    state.agent.answer(&answer)
 }
 
 #[tauri::command]
@@ -91,55 +57,50 @@ pub async fn agent_delete_history(
 /* ------------------------------- Changes ------------------------------ */
 
 #[tauri::command]
-pub async fn changes_review(
-    _state: State<'_, AppState>,
-    change_set_id: String,
-) -> AppResult<Value> {
-    let _ = change_set_id;
-    Err(AppError::not_found(
-        "Tauri 分支尚未接入变更提案审阅，当前 Agent 以文本回复模式运行。",
-    ))
+pub async fn changes_review(state: State<'_, AppState>, change_set_id: String) -> AppResult<Value> {
+    let runtime = state.runtime();
+    let review = runtime
+        .changes
+        .lock()
+        .unwrap()
+        .review(&runtime, &change_set_id)?;
+    Ok(review)
 }
 
 #[tauri::command]
 pub async fn changes_accept(
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     change_set_id: String,
     proposal_digest: String,
     document_id: Option<String>,
 ) -> AppResult<Value> {
-    let _ = (change_set_id, proposal_digest, document_id);
-    Err(AppError::new(
-        "CAPABILITY_MISSING",
-        "Tauri 分支尚未接入多文件变更事务。",
-    ))
+    let _ = document_id;
+    let runtime = state.runtime();
+    crate::changes::accept(&runtime, &state.app, &change_set_id, &proposal_digest).await
 }
 
 #[tauri::command]
 pub async fn changes_reject(
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     change_set_id: String,
     document_id: Option<String>,
 ) -> AppResult<()> {
-    let _ = (change_set_id, document_id);
-    Ok(())
+    let _ = document_id;
+    state.changes.lock().unwrap().reject(&change_set_id)
 }
 
 #[tauri::command]
 pub async fn changes_restore(
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     transaction_id: String,
 ) -> AppResult<Value> {
-    let _ = transaction_id;
-    Err(AppError::new(
-        "CAPABILITY_MISSING",
-        "Tauri 分支尚未接入事务恢复。",
-    ))
+    let runtime = state.runtime();
+    crate::changes::restore(&runtime, &state.app, &transaction_id).await
 }
 
 #[tauri::command]
-pub async fn changes_list(_state: State<'_, AppState>) -> AppResult<Value> {
-    Ok(json!([]))
+pub async fn changes_list(state: State<'_, AppState>) -> AppResult<Value> {
+    to_value(state.changes.lock().unwrap().list())
 }
 
 /* ------------------------------ Attachments --------------------------- */
@@ -222,10 +183,8 @@ pub async fn attachments_data_url(
 
 /* ------------------------------ References ---------------------------- */
 
-#[tauri::command]
-pub async fn references_add(state: State<'_, AppState>, input: Value) -> AppResult<Value> {
-    let kind = input.get("kind").and_then(Value::as_str).unwrap_or("file");
-    let roles = input
+fn parse_roles(input: &Value) -> Vec<String> {
+    input
         .get("roles")
         .and_then(Value::as_array)
         .map(|list| {
@@ -235,7 +194,13 @@ pub async fn references_add(state: State<'_, AppState>, input: Value) -> AppResu
                 .collect::<Vec<_>>()
         })
         .filter(|list| !list.is_empty())
-        .unwrap_or_else(|| vec!["facts".to_string()]);
+        .unwrap_or_else(|| vec!["facts".to_string()])
+}
+
+#[tauri::command]
+pub async fn references_add(state: State<'_, AppState>, input: Value) -> AppResult<Value> {
+    let kind = input.get("kind").and_then(Value::as_str).unwrap_or("file");
+    let roles = parse_roles(&input);
     match kind {
         "document" => {
             let document_id = input
@@ -260,16 +225,44 @@ pub async fn references_add(state: State<'_, AppState>, input: Value) -> AppResu
             references.add_file(std::path::Path::new(path), &roles)
         }
         "web" => {
-            let url = input.get("url").and_then(Value::as_str).unwrap_or_default();
-            Err(AppError::new(
-                "SOURCE_UNREADABLE",
-                format!("网页正文抓取在 Tauri 分支中待接入（{url}）。"),
-            ))
+            let url = input
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if url.is_empty() {
+                return Err(AppError::invalid_input("缺少网页链接。"));
+            }
+            let settings = state.settings.lock().unwrap().get();
+            let page = web::fetch_for_task(&settings, url).await?;
+            let mut references = state.references.lock().unwrap();
+            references.add_page(&page, &roles, input.get("title").and_then(Value::as_str))
+        }
+        "image" => {
+            let attachment_id = input
+                .get("attachmentId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| AppError::invalid_input("缺少附件标识。"))?;
+            let (title, url) = {
+                let attachments = state.attachments.lock().unwrap();
+                let item = attachments
+                    .list()
+                    .into_iter()
+                    .find(|item| item.attachment_id == attachment_id)
+                    .ok_or_else(|| AppError::not_found("附件不存在或已清理。"))?;
+                let url = attachments
+                    .data_url(&attachment_id)
+                    .ok_or_else(|| AppError::new("SOURCE_UNREADABLE", "附件图片数据缺失。"))?;
+                (item.name, url)
+            };
+            let mut references = state.references.lock().unwrap();
+            references.add_image(&title, &url, attachment_id)
         }
         _ => Err(AppError::invalid_input("未知的参考材料类型。")),
     }
 }
 
+/// 参考文件选择器：覆盖 Markdown、PDF、Office 与网页文件。
 #[tauri::command]
 pub async fn references_add_file_dialog(
     app: tauri::AppHandle,
@@ -279,12 +272,23 @@ pub async fn references_add_file_dialog(
         &app,
         "选择参考文件",
         vec![(
-            "Markdown / 文本".to_string(),
+            "文档资料".to_string(),
             vec![
                 "md".to_string(),
                 "markdown".to_string(),
                 "mdx".to_string(),
                 "txt".to_string(),
+                "pdf".to_string(),
+                "docx".to_string(),
+                "pptx".to_string(),
+                "xlsx".to_string(),
+                "odt".to_string(),
+                "ods".to_string(),
+                "odp".to_string(),
+                "htm".to_string(),
+                "html".to_string(),
+                "csv".to_string(),
+                "json".to_string(),
             ],
         )],
     )
@@ -295,8 +299,9 @@ pub async fn references_add_file_dialog(
     let mut added = Vec::new();
     let mut references = state.references.lock().unwrap();
     for path in files.into_iter().take(6) {
-        if let Ok(asset) = references.add_file(&path, &["facts".to_string()]) {
-            added.push(asset);
+        match references.add_file(&path, &["facts".to_string()]) {
+            Ok(asset) => added.push(asset),
+            Err(error) => return Err(error),
         }
     }
     to_value(added)
@@ -311,18 +316,47 @@ pub async fn references_add_from_bytes(
     if bytes.len() > 15 * 1024 * 1024 {
         return Err(AppError::invalid_input("参考文件超过 15MB 限制。"));
     }
-    let content = String::from_utf8_lossy(&bytes).into_owned();
+    let extension = std::path::Path::new(&name)
+        .extension()
+        .map(|value| value.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     let title = std::path::Path::new(&name)
         .file_stem()
         .map(|value| value.to_string_lossy().to_string())
-        .unwrap_or(name);
-    state.references.lock().unwrap().add_text(
-        &title,
-        "file",
-        &["facts".to_string()],
-        &content,
-        json!({}),
-    )
+        .unwrap_or_else(|| name.clone());
+    let roles = vec!["facts".to_string()];
+    let mut references = state.references.lock().unwrap();
+    if matches!(
+        extension.as_str(),
+        "md" | "markdown" | "mdx" | "txt" | "csv" | "json"
+    ) {
+        let content = String::from_utf8_lossy(&bytes).into_owned();
+        return references.add_text(
+            &title,
+            "file",
+            &roles,
+            &content,
+            json!({ "relativePath": name }),
+        );
+    }
+    // 二进制格式（PDF/Office/网页等）写入临时文件后复用 add_file 解析链路
+    let temp_dir = std::env::temp_dir();
+    let temp_path = temp_dir.join(format!(
+        "{}{}",
+        crate::utils::new_id("ref"),
+        if extension.is_empty() {
+            ".bin".to_string()
+        } else {
+            format!(".{extension}")
+        }
+    ));
+    std::fs::write(&temp_path, &bytes).map_err(|error| {
+        AppError::new("SOURCE_UNREADABLE", "写入参考临时文件失败。").with_details(error.to_string())
+    })?;
+    let result = references.add_file(&temp_path, &roles);
+    let _ = std::fs::remove_file(&temp_path);
+    let asset = result?;
+    Ok(asset)
 }
 
 #[tauri::command]
@@ -371,13 +405,15 @@ pub async fn references_set_roles(
 
 /* ------------------------------ Prediction ---------------------------- */
 
-/// 光标续写：当前分支返回空候选，避免在编辑器内产生意外插入。
 #[tauri::command]
-pub async fn prediction_request(_state: State<'_, AppState>, _input: Value) -> AppResult<Value> {
-    Ok(Value::Null)
+pub async fn prediction_request(state: State<'_, AppState>, input: Value) -> AppResult<Value> {
+    let runtime = state.runtime();
+    let predictions = std::sync::Arc::clone(&state.predictions);
+    crate::prediction::request(&runtime, &predictions, &input).await
 }
 
 #[tauri::command]
-pub async fn prediction_cancel(_state: State<'_, AppState>, _request_id: String) -> AppResult<()> {
+pub async fn prediction_cancel(state: State<'_, AppState>, request_id: String) -> AppResult<()> {
+    state.predictions.lock().unwrap().cancel(&request_id);
     Ok(())
 }
