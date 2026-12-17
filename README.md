@@ -1,8 +1,35 @@
 # 小彭友 · Markdown AI IDE
 
-小彭友是一款开源、本地优先的 Markdown 桌面编辑器。拖入元素搭建文稿，用 AI 写作助手提问、润色和续写，需要时联网检索并标注来源，并按需审阅 AI 修改。文稿以普通 `.md` 文件保存在磁盘，基础编辑无需账号。
+小彭友是一款开源、本地优先的 Markdown 桌面编辑器，**主进程以 Rust + Tauri 2 重写**，前端采用 Vue 3 + TypeScript + CodeMirror 6。拖入元素搭建文稿，用 AI 写作助手提问、润色和续写，需要时联网检索并标注来源，并按需审阅 AI 修改。文稿以普通 `.md` 文件保存在磁盘，基础编辑无需账号。
 
 [下载 Windows 安装包](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest) · [功能与实现文档](docs/README.md) · [提交问题](https://github.com/WangLang1216/MarkdownAiIDE/issues)
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/rust-editor.png" alt="即时渲染、元素面板与 AI 写作助手" /><br /><sub><b>即时渲染与 AI 写作助手</b> · 元素面板、格式工具栏、文内写作输入框</sub></td>
+    <td width="50%"><img src="docs/screenshots/rust-split-preview.png" alt="源码与实时预览分屏" /><br /><sub><b>源码与实时预览分屏</b> · 共享同一份文稿与撤销历史</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/rust-workspace.png" alt="工作区与文件树" /><br /><sub><b>工作区与文件树</b> · 多工作目录、最近/全部文件与大纲</sub></td>
+    <td width="50%"><img src="docs/screenshots/rust-providers.png" alt="模型服务配置" /><br /><sub><b>模型服务配置</b> · 内置演示与 DeepSeek / Ollama 等 OpenAI 兼容服务</sub></td>
+  </tr>
+</table>
+
+## 技术栈
+
+| 层 | 技术 | 说明 |
+| --- | --- | --- |
+| 桌面主进程 | **Rust（stable，MSVC 工具链） + Tauri 2** | 窗口/托盘/单实例、文件与工作区、密钥、Provider、Agent、变更事务、导出、更新全部运行在 Rust |
+| 异步与网络 | `tokio`、`reqwest`（rustls）、`futures-util` | SSE 流式模型输出、工具调用增量聚合、网页抓取与更新下载 |
+| 数据与安全 | `serde` / `serde_json`、`sha2`、`keyring`、`zip`、`regex` | 强类型 JSON 契约、内容指纹与版本保护、系统凭据库保存 API Key |
+| 文档处理 | `markdown.rs`（自研 UTF-16 偏移/大纲/表格/区间编辑/差异）、`similar`、`pdf-extract`、`zip` | 变更提案定位、PDF/DOCX/PPTX/XLSX/ODT 正文提取、参考材料片段与 `[S1]` 脚注 |
+| 系统集成 | `notify`、`tauri-plugin-single-instance`、`tauri-plugin-dialog`、`tauri-plugin-clipboard-manager`、无头 Edge/Chrome | 工作区监听、系统拖放桥、剪贴板图片、文件图标、PDF 导出与浏览器渲染兜底 |
+| 渲染端 | **Vue 3 + TypeScript + Pinia + Vite + CodeMirror 6** | 保留原有界面与编辑器；`src/renderer/lib/tauriApi.ts` 把 `window.api` 映射到 Tauri commands 与事件 |
+| 渲染与导出 | Markdown-It、KaTeX、Mermaid、highlight.js、html2canvas 等 | 实时预览、分屏预览、HTML / PDF / Markdown / ZIP 导出 |
+
+Rust 工程位于 `src-tauri/`。模块地图、命令/事件契约、关键流程与验证结果见 [Rust / Tauri 2 实现说明](docs/05-Rust-Tauri重写实现说明.md) 与 [`src-tauri/README.md`](src-tauri/README.md)。Electron 版本保留在 `main` 分支作为历史基线，默认分支 `feat/rust-tauri` 为 Rust 版本。
 
 ## 元素交互
 
@@ -13,17 +40,13 @@
 - **图片说明与源码折叠** · 点图片下方的说明即可就地改名，没有说明时提示「添加图片说明」。源码和分屏模式会把 base64 图片折叠成 `![说明]…`，悬浮可看缩略图、点击放大；点 `…` 展开源码，展开后行首的「收起」按钮可重新折起。
 - **表格插入** · 鼠标靠近表格行或列的交界处才出现加号，圆圈位于表格外侧，并有一条高亮线标出插入位置；点击即可插入一行或一列。
 
-![本地 DEV 版的元素面板与内容模块](docs/screenshots/elements-v1.0.1.jpg)
-
 ## AI 写作助手
 
 - **提问与编辑** · 让 AI 提炼摘要、润色或续写，也可以请它整理文稿。行内续写可用 `Tab` 接受、`Esc` 忽略。
 - **范围与审批** · 可为任务选择当前文档、选中部分或工作区范围，并设置「请求批准」「帮我批准」或「完全访问」。在「请求批准」模式下，先看修改差异，再决定是否应用。
 - **参考材料与上下文** · 可添加图片、网页及 Markdown、PDF、DOCX、XLSX、PPTX 等文件作为参考。编辑器里有选区时，输入框上方会出现「选中内容 · N 字」，发送时会把选中的原文一并交给模型，点一下即可取消。写作助手保留历史对话，便于回看与继续追问。
 - **切换模型** · 可选内置离线演示，或接入 DeepSeek、Ollama、LM Studio 等 OpenAI 兼容服务。模型菜单会显示服务名称、模型 ID 和当前选项，右上角「模型配置」可直接打开模型服务设置。
-- **联网检索** · 在「联网与搜索」里填入搜索服务的密钥（Tavily、元宝搜索、博查，或自建 SearXNG），助手就能自己检索公开网页。默认开启，填好密钥即生效；抓到的页面会登记为本任务参考材料，正文里用 `[S1]` 标注即生成带链接的脚注。能力分三级：搜索摘要 → 抓取正文 → 浏览器渲染脚本页面，越往后越慢，由模型按需升级。只读取公网 http/https 地址：普通抓取不执行脚本、不带 Cookie；浏览器渲染用独立内存会话，关闭 Node 能力并拒绝弹窗、下载与权限申请。每个任务有调用次数上限，输入框的 🌐 图标可快速开关。
-
-![本地 DEV 版的 AI 演示回复和模型切换菜单](docs/screenshots/ai-v1.0.1.png)
+- **联网检索** · 在「联网与搜索」里填入搜索服务的密钥（Tavily、元宝搜索、博查，或自建 SearXNG），助手就能自己检索公开网页。默认开启，填好密钥即生效；抓到的页面会登记为本任务参考材料，正文里用 `[S1]` 标注即生成带链接的脚注。能力分三级：搜索摘要 → 抓取正文 → 浏览器渲染脚本页面，越往后越慢，由模型按需升级。只读取公网 http/https 地址：普通抓取不执行脚本、不带 Cookie；浏览器渲染使用隔离的无头会话，不共享登录态与 Cookie。每个任务有调用次数上限，输入框的 🌐 图标可快速开关。
 
 ## 工作区与导出
 
@@ -32,7 +55,7 @@
 - **多个工作目录** · 把文件夹拖进文件区，或用「添加文件夹」加入侧栏，可同时显示多个目录。每个目录独立展开、有自己的文件树与展开状态，可随时设为当前目录；新建文稿、全文搜索和 AI 默认作用在当前目录上。移除目录只取消显示，磁盘文件不受影响，重启后会恢复上次的目录列表与当前目录。
 - **拖动整理文件** · 直接拖动文件或文件夹改变位置；目录行及其展开后的子行都是落点，移到最外层时把文件拖到列表顶部或底部。拖入外部文件夹会作为新的工作目录加入，而不是复制文件。
 - **侧栏与目录布局** · 左侧元素/文件栏可收起成一条图标条，点击图标直接展开并切到对应页；目录面板能在右侧与左侧之间切换（目录面板按钮或「视图」菜单），拖拽分栏在两侧都能调整宽度。专注模式下还能一键隐藏元素区，让正文占满窗口。这些选择都会记住，下次启动保持原样。
-- **从系统打开** · 在资源管理器双击 `.md`，或在「打开方式」里选择「小彭友」，应用会激活这份文稿，并自动切到它所在的工作目录、在文件树中展开到该文件。冷启动时也一样，不会被上次会话的文稿顶掉。
+- **从系统打开** · 在资源管理器双击 `.md`，或在「打开方式」里选择「小彭友」，应用会激活这份文稿，并自动切到它所在的工作目录、在文件树中展开到该文件。冷启动时也一样，不会被上次会话的文稿顶掉。外部打开与拖入标签的文稿默认以只读状态打开，避免误改。
 
 ## 排版与文稿主题
 
@@ -42,15 +65,15 @@
 
 ## 文稿图标
 
-资源管理器里 `.md` / `.markdown` 的图标与软件图标分开：软件（窗口、托盘、安装包）固定是白底 A，文稿默认用「折角文稿」，不会再和软件长得一模一样。设置面板「文稿图标」里另有四款可选——三行文稿、标题文稿、墨绿徽章、线性文稿；切换后应用会改写本程序自己的文件关联并刷新图标缓存，只动「打开命令指向小彭友」的关联，别的程序占着 `.md` 时不会硬抢，而是提示当前由谁打开。安装包默认就带独立图标，升级后也会按你选过的那一款自动校准。
+资源管理器里 `.md` / `.markdown` 的图标与软件图标分开：软件（窗口、托盘、安装包）固定是白底 A，文稿默认用「折角文稿」，不会再和软件长得一模一样。设置面板「文稿图标」里另有四款可选——三行文稿、标题文稿、墨绿徽章、线性文稿；切换后应用会改写当前用户级文件关联图标并刷新图标缓存。
 
 ## 安装与启动
 
-1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-1.0.14-x64-Setup.exe`。
+1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `小彭友_2.0.0_x64-setup.exe`。
 2. 运行安装程序，按向导选择安装目录。
 3. 从开始菜单或桌面快捷方式打开「小彭友」。通过「文件」打开 Markdown 文稿或工作区，也可以将 Markdown 文件拖到标签栏，或直接双击 `.md` 文件。
 
-v1.0.14 提供未签名的 Windows x64 安装包。发布页也提供源码 ZIP 和 SHA-256 校验文件。
+v2.0.0 提供未签名的 Windows x64 安装包（基于 Tauri 2 / Rust，约 6.3 MB）。发布页同时提供源码 ZIP 与 `SHA256SUMS.txt` 校验文件。
 
 ### 体验写作助手
 
@@ -58,41 +81,47 @@ v1.0.14 提供未签名的 Windows x64 安装包。发布页也提供源码 ZIP 
 
 ## 从源码启动
 
-使用 Git 和 Node.js 22.13+（推荐 Node.js 24 LTS），在终端执行：
+默认分支 `feat/rust-tauri` 是 **Tauri 2 + Rust** 版本。前置环境：Git、Node.js 22.13+（推荐 Node.js 24 LTS）、Rust stable（MSVC 工具链）、Visual Studio Build Tools（含 MSVC 与 Windows 10/11 SDK）、WebView2 Runtime；可选安装 Edge/Chrome（PDF 导出与浏览器渲染兜底）与 Pandoc。
 
 ~~~bash
 git clone https://github.com/WangLang1216/MarkdownAiIDE.git
 cd MarkdownAiIDE
 npm ci
-npm run dev
+npm run dev:web       # 仅启动 Vite 渲染端（http://127.0.0.1:1420）
+npm run tauri:dev     # 启动 Tauri 开发模式
+npm run tauri:build   # 构建 NSIS 安装包，输出到 src-tauri/target/release/bundle
 ~~~
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run dev` | 启动带热更新的 Electron DEV 版 |
-| `npm run typecheck` | 检查主进程和渲染进程的 TypeScript 类型 |
-| `npm test` | 运行 Vitest 单元测试 |
-| `npm run build` | 检查类型并构建生产代码 |
-| `npm run package` | 在 Windows 上生成 NSIS 安装包和更新清单，输出到 `dist/` |
+| `npm run tauri:dev` | 启动 Tauri DEV 版（Rust 主进程 + Vite 渲染端热更新） |
+| `npm run tauri:build` | 构建 Rust release 主进程与 NSIS 安装包 |
+| `npm run dev:web` / `build:web` | 仅启动或构建 Tauri 使用的 Vite 渲染端 |
+| `npm run typecheck` | 检查 TypeScript 类型 |
+| `npm test` | 运行前端与共享逻辑 Vitest 单元测试（128 项） |
+| `cd src-tauri && cargo check` | 检查 Rust 主进程（MSVC 目标） |
+| `cd src-tauri && cargo test --lib` | 运行 Rust 纯逻辑单元测试（24 项） |
 
-发布新版时，先更新 `package.json` 和锁文件中的版本号。运行 `npm run package` 后，将同一次构建生成的安装包、`latest.yml` 和 `.blockmap` 上传到对应的 GitHub 正式发行版，例如 `v1.0.14`。上传时保留文件名，`latest.yml` 用于客户端下载与校验安装包。
+发布新版时，先同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 的版本号，运行 `npm run tauri:build`，再把生成的 `小彭友_<版本>_x64-setup.exe`、源码 ZIP 与 `SHA256SUMS.txt` 上传到对应的 GitHub 正式发行版；应用内自动更新会读取 GitHub Releases 的最新稳定版本并下载 `.exe/.msi` 资产。
 
-项目基于 Electron、Vue 3、TypeScript 和 CodeMirror 6。模块划分、IPC、文档 Agent 与导出链路见[代码实现说明](docs/04-代码实现说明.md)。
+<details>
+<summary>Electron 历史基线（<code>main</code> 分支）</summary>
 
-### Tauri 2 / Rust 主进程分支（实验）
+`main` 分支保留 Electron 版本（v1.0.14）：`npm run dev` 启动 Electron DEV 版，`npm run package` 在 Windows 上输出 NSIS 安装包与更新清单到 `dist/`。相关模块说明见[代码实现说明](docs/04-代码实现说明.md)。
 
-`feat/rust-tauri` 分支按路线 A 用 **Tauri 2 + Rust** 重写主进程，保留 `src/renderer` 的 Vue 3 + CodeMirror 6 前端；Electron 版本仍在 `main` 分支作为稳定基线。
-
-~~~bash
-npm ci
-npm run dev:web       # 仅启动 Tauri 使用的 Vite 渲染端
-npm run tauri:dev     # 启动 Tauri 开发模式（需 Rust stable + Tauri 系统依赖）
-npm run tauri:build   # 构建 Tauri 安装包
-~~~
-
-Rust 工程位于 `src-tauri/`，结构、命令/事件契约、功能对照与后续里程碑见 [Tauri 分支说明](docs/05-Rust-Tauri重写实现说明.md) 与 [`src-tauri/README.md`](src-tauri/README.md)。该分支仍在迁移中，未完成项会返回明确错误而不是静默降级。
+</details>
 
 ## 更新日志
+
+### v2.0.0
+
+- **Rust + Tauri 2 主进程** · 用 Rust 重写桌面主进程（窗口/托盘/单实例、文稿与工作区、密钥、Provider、Agent、变更事务、导出、主题与更新），前端保留 Vue 3 + CodeMirror 6；安装包从 Electron 版的 ~140 MB 降至约 6.3 MB，冷启动与内存占用同步改善。
+- **Agent 完整链路** · OpenAI 兼容 SSE 逐 token 流式、工具调用（读取/搜索/大纲/章节/参考片段/联网）、澄清问答、上下文融合（参考片段、写作风格、附件图片与文稿本地图片）与审批模式自动应用。
+- **变更提案与事务** · 提案冻结与结构校验、按文件分组的统一差异审阅、多文件事务（文本修改 → 新建 → 删除）、修改前备份与比较恢复；活动文稿的修改通过编辑器桥以带版本约束的事务应用。
+- **光标续写** · 根据光标前后文、参考材料与写作风格生成 1–3 句候选，支持限频、单在途取消与上下文指纹缓存。
+- **联网与参考材料** · 支持 Tavily、博查、SearXNG、元宝四家检索；抓取逐跳校验公网地址，无头 Edge/Chrome 渲染兜底；参考材料支持 Markdown/文本/HTML/PDF/DOCX/PPTX/XLSX/ODT 等格式与 `[S1]` 脚注。
+- **系统能力** · Typora CSS 主题导入与选择器隔离、剪贴板图片写入、当前用户级 `.md` 图标切换、基于 GitHub Releases 的自动更新、工作区文件监听与外部修改自动重载/冲突提示。
+- **只读保护** · 系统「用小彭友打开」或拖入标签栏的 Markdown 默认只读，手动解锁后才可编辑。
 
 ### v1.0.14
 

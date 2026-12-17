@@ -1,6 +1,6 @@
 # Rust / Tauri 2 主进程重写实现说明
 
-版本：v1.0.15（分支 `feat/rust-tauri`） · 更新：2026-12-17 · 对应方案标签：`rust-tauri-tech-plan`
+版本：v2.0.0（分支 `feat/rust-tauri`，默认分支） · 更新：2026-12-17 · 对应方案标签：`rust-tauri-tech-plan`
 
 本文说明路线 A「**Tauri 2 重写主进程，保留 Vue + CodeMirror 前端**」在本仓库中的落地结构、契约、关键流程与功能对齐情况。`01`–`04` 文档仍以 Electron 主线为基线；本文件只描述 `feat/rust-tauri` 分支。
 

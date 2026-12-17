@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "moye-markdown-ide"
-version = "1.0.15"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

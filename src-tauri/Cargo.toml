@@ -1,6 +1,6 @@
 [package]
 name = "moye-markdown-ide"
-version = "1.0.15"
+version = "2.0.0"
 description = "小彭友 · 本地优先的 Markdown 桌面编辑器（Tauri 2 / Rust 主进程）"
 authors = ["MoYe Contributors"]
 license = "MIT"
