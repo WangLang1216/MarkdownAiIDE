@@ -137,6 +137,32 @@ function onTabDragLeave(event: DragEvent): void {
   if (!tabDragDepth) tabDropActive.value = false
 }
 
+/** 打开拖入的文稿路径列表；拖入属于显式授权，允许工作区外文件，并置为只读 */
+async function openDroppedPaths(rawPaths: string[]): Promise<void> {
+  const accepted = rawPaths.filter((path) => DROP_EXTENSIONS.test(path))
+  if (!accepted.length) {
+    ui.toast('只能拖入 Markdown 或文本文件', 'warning')
+    return
+  }
+  let opened = 0
+  for (const path of accepted) {
+    const name = path.split(/[\\/]/).pop() ?? path
+    if (!path) {
+      ui.toast(`无法获取 ${name} 的路径`, 'error')
+      continue
+    }
+    try {
+      const snapshot = await window.api.documents.openDropped(path)
+      documents.upsertFromOutside(snapshot, true)
+      opened += 1
+    } catch (error) {
+      ui.toast((error as Error).message || `打开 ${name} 失败`, 'error')
+    }
+  }
+  if (!opened) return
+  ui.toast(opened > 1 ? `已打开 ${opened} 个文件，当前文稿已设为只读` : '已打开文件并设为只读', 'success', 2000)
+}
+
 /** 拖入标签栏：逐个打开文稿，并以只读状态打开，避免拖入即误改 */
 async function onTabDrop(event: DragEvent): Promise<void> {
   if (isTabDrag(event)) {
@@ -152,29 +178,52 @@ async function onTabDrop(event: DragEvent): Promise<void> {
   const files = Array.from(event.dataTransfer?.files ?? [])
   if (!files.length) return
   event.preventDefault()
-  const accepted = files.filter((file) => DROP_EXTENSIONS.test(file.name))
-  if (!accepted.length) {
+  const paths = files
+    .filter((file) => DROP_EXTENSIONS.test(file.name))
+    .map((file) => window.api.app.pathForFile(file))
+    .filter((path): path is string => Boolean(path))
+  if (!files.some((file) => DROP_EXTENSIONS.test(file.name))) {
     ui.toast('只能拖入 Markdown 或文本文件', 'warning')
     return
   }
-  let opened = 0
-  for (const file of accepted) {
-    const path = window.api.app.pathForFile(file)
-    if (!path) {
-      ui.toast(`无法获取 ${file.name} 的路径`, 'error')
-      continue
-    }
-    try {
-      // 拖入属于显式授权：允许打开工作区外的文稿，标签标题沿用文件名
-      const snapshot = await window.api.documents.openDropped(path)
-      documents.upsertFromOutside(snapshot, true)
-      opened += 1
-    } catch (error) {
-      ui.toast((error as Error).message || `打开 ${file.name} 失败`, 'error')
-    }
+  if (!paths.length) {
+    // Tauri WebView 不提供 HTML5 File 的本地路径，由下方系统拖放事件桥接手
+    return
   }
-  if (!opened) return
-  ui.toast(opened > 1 ? `已打开 ${opened} 个文件，当前文稿已设为只读` : '已打开文件并设为只读', 'success', 2000)
+  await openDroppedPaths(paths)
+}
+
+const TAURI_DROP_EVENT = 'moye:tauri-drop'
+
+/** Tauri 系统拖放桥：按落点是否在标签栏内决定是否作为标签打开 */
+function onTauriDropEvent(event: Event): void {
+  const detail = (event as CustomEvent<{ type: string; paths: string[]; position: { x: number; y: number } }>)
+    .detail
+  if (!detail) return
+  const shell = tabsRef.value?.closest<HTMLElement>('.tabs-shell')
+  const rect = shell?.getBoundingClientRect()
+  const ratio = window.devicePixelRatio || 1
+  const x = detail.position.x / ratio
+  const y = detail.position.y / ratio
+  const inside = Boolean(rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)
+  if (detail.type === 'leave') {
+    tabDragDepth = 0
+    tabDropActive.value = false
+    return
+  }
+  if (!inside) {
+    if (detail.type === 'drop') tabDropActive.value = false
+    return
+  }
+  if (detail.type === 'enter' || detail.type === 'over') {
+    tabDropActive.value = true
+    return
+  }
+  if (detail.type === 'drop') {
+    tabDragDepth = 0
+    tabDropActive.value = false
+    void openDroppedPaths(detail.paths)
+  }
 }
 
 /** 刷新标签区的溢出与左右可滚动状态，供箭头显隐与禁用 */
@@ -272,6 +321,7 @@ onMounted(async () => {
   }
   updateTabScrollState()
   revealActiveTab(false)
+  window.addEventListener(TAURI_DROP_EVENT, onTauriDropEvent)
   const el = tabsRef.value
   if (el && typeof ResizeObserver === 'function') {
     tabsObserver = new ResizeObserver(() => {
@@ -283,6 +333,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener(TAURI_DROP_EVENT, onTauriDropEvent)
   tabsObserver?.disconnect()
   tabsObserver = null
 })
@@ -327,9 +378,10 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
 
 <template>
   <section class="center-panel">
-    <div class="editor-toolbar">
+    <div class="editor-toolbar" data-tauri-drag-region="deep">
       <div
         class="tabs-shell"
+        data-tauri-drag-region="false"
         @dragenter="onTabDragEnter"
         @dragover="onTabDragOver"
         @dragleave="onTabDragLeave"

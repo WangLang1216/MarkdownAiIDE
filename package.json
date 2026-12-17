@@ -8,6 +8,11 @@
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
+    "dev:web": "vite --config vite.tauri.config.ts",
+    "build:web": "vite build --config vite.tauri.config.ts",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "start": "electron-vite preview",
     "build": "npm run typecheck && electron-vite build",
     "build:only": "electron-vite build",
@@ -21,6 +26,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,vue,css,json}\""
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "chokidar": "^4.0.3",
     "diff": "^9.0.0",
     "electron-updater": "^6.8.11",
@@ -38,6 +44,7 @@
     "@codemirror/view": "^6.38.6",
     "@lezer/highlight": "^1.2.1",
     "@lezer/markdown": "^1.8.1",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/diff": "^8.0.0",
     "@types/katex": "^0.16.8",
     "@types/markdown-it": "^13.0.9",

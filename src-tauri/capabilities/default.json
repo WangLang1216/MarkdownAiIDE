@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "小彭友主窗口的最小权限集合：仅允许窗口基础控制与自定义 IPC 命令。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

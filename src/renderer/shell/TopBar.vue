@@ -210,6 +210,8 @@ function closeMenu(): void {
 }
 
 function onTopbarDoubleClick(event: MouseEvent): void {
+  // Tauri 的 data-tauri-drag-region 已原生处理双击最大化，避免重复切换
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return
   if ((event.target as HTMLElement | null)?.closest('button, input, select')) return
   void windowControl('maximize')
 }
@@ -230,7 +232,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 </script>
 
 <template>
-  <header class="topbar" @dblclick="onTopbarDoubleClick">
+  <header class="topbar" data-tauri-drag-region="deep" @dblclick="onTopbarDoubleClick">
     <div class="brand">
       <img class="brand-icon" :src="brandIconSrc" alt="小彭友" />
       <b>小彭友</b>

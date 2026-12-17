@@ -5,12 +5,15 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
+import { installTauriApi } from './lib/tauriApi'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/layout.css'
 import './styles/markdown.css'
 import './styles/doc-themes.css'
 
+/** Tauri 构建注入桌面 API；Electron 构建保持 preload 注入的 window.api 不变。 */
+const disposeTauriApi = installTauriApi()
 const app = createApp(App)
 app.use(createPinia())
 
@@ -21,3 +24,5 @@ app.config.errorHandler = (error, _instance, info) => {
 }
 
 app.mount('#app')
+
+window.addEventListener('beforeunload', () => disposeTauriApi())

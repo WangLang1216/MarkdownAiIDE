@@ -27,7 +27,8 @@
     "src/preload/**/*.ts",
     "src/shared/**/*.ts",
     "tests/**/*.ts",
-    "electron.vite.config.ts"
+    "electron.vite.config.ts",
+    "vite.tauri.config.ts"
   ],
   "exclude": ["tests/unit/snippets.test.ts"]
 }

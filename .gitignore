@@ -13,5 +13,6 @@ Thumbs.db
 
 # Local development metadata
 .sqry/
+.sqry-cache/
 .workbuddy/
 *.tsbuildinfo

@@ -218,6 +218,7 @@ function endReorder(): void {
 onMounted(() => {
   // 拖拽在窗口外结束或在别处被取消时，兜底清掉拖动状态，避免顶部工具条一直停在“移到最外层”
   window.addEventListener('dragend', endPathDrag)
+  window.addEventListener(TAURI_DROP_EVENT, onTauriSidebarDrop)
   void workspace.load()
   nowTimer = window.setInterval(() => {
     nowTick.value = Date.now()
@@ -226,6 +227,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('dragend', endPathDrag)
+  window.removeEventListener(TAURI_DROP_EVENT, onTauriSidebarDrop)
   window.clearInterval(nowTimer)
 })
 
@@ -606,6 +608,43 @@ async function onSidebarDrop(event: DragEvent): Promise<void> {
       await workspace.addRoot(path)
     } catch (error) {
       ui.toast((error as Error).message || '添加工作目录失败', 'error')
+    }
+  }
+}
+
+const TAURI_DROP_EVENT = 'moye:tauri-drop'
+
+/** Tauri 系统拖放桥：把拖入文件区的文件夹追加为工作目录 */
+async function onTauriSidebarDrop(event: Event): Promise<void> {
+  const detail = (event as CustomEvent<{ type: string; paths: string[]; position: { x: number; y: number } }>)
+    .detail
+  if (!detail) return
+  const section = document.querySelector<HTMLElement>('.files-section')
+  const rect = section?.getBoundingClientRect()
+  const ratio = window.devicePixelRatio || 1
+  const x = detail.position.x / ratio
+  const y = detail.position.y / ratio
+  const inside = Boolean(rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)
+  if (detail.type === 'leave') {
+    externalDrop.value = false
+    return
+  }
+  if (!inside) {
+    if (detail.type === 'drop') externalDrop.value = false
+    return
+  }
+  if (detail.type === 'enter' || detail.type === 'over') {
+    externalDrop.value = true
+    return
+  }
+  if (detail.type === 'drop') {
+    externalDrop.value = false
+    for (const path of detail.paths) {
+      try {
+        await workspace.addRoot(path)
+      } catch (error) {
+        ui.toast((error as Error).message || '添加工作目录失败', 'error')
+      }
     }
   }
 }

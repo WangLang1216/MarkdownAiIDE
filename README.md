@@ -79,6 +79,19 @@ npm run dev
 
 项目基于 Electron、Vue 3、TypeScript 和 CodeMirror 6。模块划分、IPC、文档 Agent 与导出链路见[代码实现说明](docs/04-代码实现说明.md)。
 
+### Tauri 2 / Rust 主进程分支（实验）
+
+`feat/rust-tauri` 分支按路线 A 用 **Tauri 2 + Rust** 重写主进程，保留 `src/renderer` 的 Vue 3 + CodeMirror 6 前端；Electron 版本仍在 `main` 分支作为稳定基线。
+
+~~~bash
+npm ci
+npm run dev:web       # 仅启动 Tauri 使用的 Vite 渲染端
+npm run tauri:dev     # 启动 Tauri 开发模式（需 Rust stable + Tauri 系统依赖）
+npm run tauri:build   # 构建 Tauri 安装包
+~~~
+
+Rust 工程位于 `src-tauri/`，结构、命令/事件契约、功能对照与后续里程碑见 [Tauri 分支说明](docs/05-Rust-Tauri重写实现说明.md) 与 [`src-tauri/README.md`](src-tauri/README.md)。该分支仍在迁移中，未完成项会返回明确错误而不是静默降级。
+
 ## 更新日志
 
 ### v1.0.14
