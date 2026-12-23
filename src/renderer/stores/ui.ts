@@ -8,7 +8,8 @@ import { popModal, pushModal } from '@shared/modal'
 import type { ContentWidth, EditorMode } from '../types'
 
 /** 限定界面状态库可切换的弹窗类型。 */
-export type ModalName = 'appearance' | 'providers' | 'web' | 'shortcuts' | 'review' | 'about' | 'update' | null
+export type ModalName =
+  'appearance' | 'providers' | 'web' | 'shortcuts' | 'review' | 'about' | 'update' | null
 
 /** 保存图片预览弹窗需要的图像地址和说明。 */
 export interface ImagePreviewState {
@@ -30,6 +31,8 @@ interface ConfirmState {
   title: string
   message: string
   confirmText: string
+  /** 取消按钮文案：关闭未落盘文稿时可改成「不另存」，让语义更直接 */
+  cancelText: string
   danger: boolean
   resolve: (value: boolean) => void
 }
@@ -50,15 +53,12 @@ function readContentWidth(): ContentWidth {
 export const useUiStore = defineStore('ui', () => {
   const leftWidth = ref(readNumber('moye.leftWidth', 244, 190, 380))
   const rightWidth = ref(readNumber('moye.rightWidth', 238, 170, 420))
-  const leftTab = ref<'elements' | 'files'>(
-    (localStorage.getItem('moye.leftTab') as 'elements' | 'files') || 'elements'
-  )
   const outlineVisible = ref(localStorage.getItem('moye.outline') !== '0')
-  /** 目录停靠侧：默认右侧，可切到左侧（元素/文件区与正文之间） */
+  /** 目录停靠侧：默认右侧，可切到左侧（元素区与正文之间） */
   const outlineSide = ref<'left' | 'right'>(
     localStorage.getItem('moye.outlineSide') === 'left' ? 'left' : 'right'
   )
-  /** 左侧栏（元素/文件）收缩为图标条 */
+  /** 左侧栏（元素区）收缩为图标条 */
   const leftCollapsed = ref(localStorage.getItem('moye.leftCollapsed') === '1')
   const focusMode = ref(false)
   /** 专注模式下隐藏左侧元素区：只影响本次专注，退出即还原 */
@@ -112,11 +112,6 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem('moye.rightWidth', String(Math.round(rightWidth.value)))
   }
 
-  function setLeftTab(tab: 'elements' | 'files'): void {
-    leftTab.value = tab
-    localStorage.setItem('moye.leftTab', tab)
-  }
-
   function toggleOutline(): void {
     outlineVisible.value = !outlineVisible.value
     localStorage.setItem('moye.outline', outlineVisible.value ? '1' : '0')
@@ -149,8 +144,6 @@ export const useUiStore = defineStore('ui', () => {
     focusMode.value = !focusMode.value
     if (focusMode.value) {
       outlineVisible.value = true
-      leftTab.value = 'elements'
-      localStorage.setItem('moye.leftTab', 'elements')
     } else {
       // 退出专注时把元素区放回来，下次进入不会先看到一个空荡荡的左侧
       focusLeftHidden.value = false
@@ -224,6 +217,7 @@ export const useUiStore = defineStore('ui', () => {
     title: string
     message: string
     confirmText?: string
+    cancelText?: string
     danger?: boolean
   }): Promise<boolean> {
     return new Promise((resolve) => {
@@ -231,6 +225,7 @@ export const useUiStore = defineStore('ui', () => {
         title: options.title,
         message: options.message,
         confirmText: options.confirmText ?? '确定',
+        cancelText: options.cancelText ?? '取消',
         danger: options.danger ?? false,
         resolve
       }
@@ -245,7 +240,6 @@ export const useUiStore = defineStore('ui', () => {
   return {
     leftWidth,
     rightWidth,
-    leftTab,
     outlineVisible,
     outlineSide,
     leftCollapsed,
@@ -271,7 +265,6 @@ export const useUiStore = defineStore('ui', () => {
     workspaceClass,
     setLeftWidth,
     setRightWidth,
-    setLeftTab,
     toggleOutline,
     setOutlineVisible,
     setOutlineSide,

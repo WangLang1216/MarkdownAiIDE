@@ -5,6 +5,7 @@
 import { useDocumentsStore, type TabState } from '../stores/documents'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
+import { selectTabsToClose, type TabCloseScope } from '@shared/tabClose'
 import { editorApi } from './editorApi'
 
 /** 切换页面锁定，并说明锁定后的行为，避免误以为编辑器失灵。 */
@@ -188,4 +189,102 @@ export async function closeTabWithConfirm(tab: TabState): Promise<void> {
   })
   if (!discard) return
   await documents.close(tab.snapshot.documentId, true)
+}
+
+/** 批量关闭进行中时忽略重复触发，避免两轮另存提示交叉弹到一起 */
+let closingTabs = false
+
+/**
+ * 标签右键批量关闭：
+ * - 已存在于磁盘的文件自动保存后关闭（未修改的直接关闭）；
+ * - 尚未落盘的文件依次切为当前标签、把工作区切到它所属目录，
+ *   再逐个弹窗询问是否另存；选择不另存则关闭并保留恢复草稿。
+ * 某份文稿保存失败或取消另存时保留它的标签，继续处理其余标签。
+ */
+export async function closeTabsByScope(scope: TabCloseScope, anchorId: string): Promise<void> {
+  const documents = useDocumentsStore()
+  const workspace = useWorkspaceStore()
+  const ui = useUiStore()
+  if (closingTabs) return
+  const targets = selectTabsToClose(documents.tabs, anchorId, scope)
+  if (!targets.length) return
+  closingTabs = true
+  let closed = 0
+  try {
+    for (const target of targets) {
+      const documentId = target.snapshot.documentId
+      // 前面的保存与关闭可能已改变标签列表，每一步都以当前列表为准
+      const tab = documents.tabs.find((item) => item.snapshot.documentId === documentId)
+      if (!tab) continue
+      try {
+        if (tab.snapshot.existsOnDisk) {
+          if (tab.snapshot.dirty) {
+            const saved = await documents.save(documentId, true)
+            if (!saved) {
+              ui.toast(`《${tab.snapshot.title}》未能保存，标签已保留`, 'warning', 3200)
+              continue
+            }
+          }
+          if (await documents.close(documentId)) closed += 1
+          continue
+        }
+
+        // 未落盘文件：先把标签激活、工作区切到它所属目录，
+        // 这样弹窗背后能看到当前处理的是哪份文稿，另存对话框也默认落在对应工作目录
+        documents.setActive(documentId)
+        await focusTabWorkspace(tab)
+        const saveAs = await ui.askConfirm({
+          title: '另存未保存的文稿',
+          message: `《${tab.snapshot.title}》尚未保存到文件，是否先另存为再关闭？`,
+          confirmText: '另存为',
+          cancelText: '不另存'
+        })
+        if (saveAs) {
+          const saved = await documents.saveAs(documentId)
+          if (!saved) {
+            // 取消系统保存框或保存失败：保留这份文稿，继续处理后面的标签
+            if (tab.saveState !== 'failed') {
+              ui.toast(`《${tab.snapshot.title}》未另存，标签已保留`, 'info', 2400)
+            }
+            continue
+          }
+          // 另存后文件可能落在某个工作目录里：刷新工作区信息并定位到它
+          if (tab.snapshot.relativePath) await workspace.load()
+          await documents.close(documentId, true)
+          closed += 1
+          continue
+        }
+
+        // 选择不另存：先把编辑器最新内容同步给主进程，恢复草稿才不会缺最后一段输入
+        await flushBeforeDiscardClose(documentId)
+        await documents.close(documentId, true)
+        closed += 1
+      } catch (error) {
+        ui.toast((error as Error).message || `关闭《${tab.snapshot.title}》失败`, 'error')
+      }
+    }
+    if (scope !== 'all') {
+      // 处理完回到右键点击的标签（仍在时），并让工作区跟着它
+      documents.setActive(anchorId)
+      const anchor = documents.tabs.find((tab) => tab.snapshot.documentId === anchorId)
+      if (anchor) await focusTabWorkspace(anchor)
+    }
+    if (closed > 0) ui.toast(`已关闭 ${closed} 个标签`, 'success', 1800)
+  } finally {
+    closingTabs = false
+  }
+}
+
+/** 把当前工作区切到标签所属目录，并在文件树里展开到该文件 */
+async function focusTabWorkspace(tab: TabState): Promise<void> {
+  await useWorkspaceStore().revealDocument(tab.snapshot.workspaceId, tab.snapshot.relativePath)
+}
+
+/** 关闭前同步一次文本缓冲，失败不阻断关闭（主进程仍会保留已有恢复草稿） */
+async function flushBeforeDiscardClose(documentId: string): Promise<void> {
+  try {
+    await useDocumentsStore().flush(documentId)
+  } catch {
+    // 同步失败时按现有缓冲关闭，避免卡住整轮关闭流程
+  }
 }

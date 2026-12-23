@@ -5,7 +5,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useDocumentsStore } from '../stores/documents'
 import { useUiStore } from '../stores/ui'
-import { closeTabWithConfirm, insertImageElement, togglePageLock } from '../lib/actions'
+import {
+  closeTabWithConfirm,
+  closeTabsByScope,
+  insertImageElement,
+  togglePageLock
+} from '../lib/actions'
+import type { TabCloseScope } from '@shared/tabClose'
 import { editorApi } from '../lib/editorApi'
 import { ELEMENT_SNIPPETS, EXTENDED_SNIPPETS, type SnippetDefinition } from '../editor/snippets'
 import { snippetToolbarBadge } from '../editor/elementBadges'
@@ -195,6 +201,65 @@ async function onTabDrop(event: DragEvent): Promise<void> {
 
 const TAURI_DROP_EVENT = 'moye:tauri-drop'
 
+/* --------------------------- 标签右键菜单 --------------------------- */
+
+interface TabMenuState {
+  documentId: string
+  x: number
+  y: number
+}
+
+const tabMenu = ref<TabMenuState | null>(null)
+/** 估算的菜单尺寸：用于把弹出位置收在视口内，贴近右下角时不被裁掉 */
+const TAB_MENU_WIDTH = 188
+const TAB_MENU_HEIGHT = 172
+
+/** 菜单展示数据：随标签列表变化实时计算各关闭项是否可用 */
+const tabMenuView = computed(() => {
+  const menu = tabMenu.value
+  if (!menu) return null
+  const index = documents.tabs.findIndex((tab) => tab.snapshot.documentId === menu.documentId)
+  if (index < 0) return null
+  return {
+    ...menu,
+    hasLeft: index > 0,
+    hasRight: index < documents.tabs.length - 1,
+    hasOthers: documents.tabs.length > 1
+  }
+})
+
+function openTabMenu(event: MouseEvent, documentId: string): void {
+  // 键盘触发右键菜单（菜单键 / Shift+F10）时没有指针坐标，退回到标签自身的位置
+  const rect = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+  const keyboard = event.clientX === 0 && event.clientY === 0
+  const anchorX = keyboard && rect ? rect.left : event.clientX
+  const anchorY = keyboard && rect ? rect.bottom : event.clientY
+  tabMenu.value = {
+    documentId,
+    x: Math.max(8, Math.min(anchorX, window.innerWidth - TAB_MENU_WIDTH - 8)),
+    y: Math.max(8, Math.min(anchorY, window.innerHeight - TAB_MENU_HEIGHT - 8))
+  }
+}
+
+function closeTabMenu(): void {
+  if (tabMenu.value) tabMenu.value = null
+}
+
+function onTabMenuKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') closeTabMenu()
+}
+
+/** 在标签以外的地方再次右键时收起菜单（标签自身已阻止冒泡，不会误关新菜单） */
+function onDocumentContextMenu(): void {
+  closeTabMenu()
+}
+
+function runTabMenu(scope: TabCloseScope): void {
+  const menu = tabMenu.value
+  tabMenu.value = null
+  if (menu) void closeTabsByScope(scope, menu.documentId)
+}
+
 /** Tauri 系统拖放桥：按落点是否在标签栏内决定是否作为标签打开 */
 function onTauriDropEvent(event: Event): void {
   const detail = (event as CustomEvent<{ type: string; paths: string[]; position: { x: number; y: number } }>)
@@ -237,6 +302,7 @@ function updateTabScrollState(): void {
 }
 
 function onTabsScroll(): void {
+  closeTabMenu()
   updateTabScrollState()
 }
 
@@ -322,6 +388,11 @@ onMounted(async () => {
   updateTabScrollState()
   revealActiveTab(false)
   window.addEventListener(TAURI_DROP_EVENT, onTauriDropEvent)
+  document.addEventListener('click', closeTabMenu)
+  document.addEventListener('contextmenu', onDocumentContextMenu)
+  document.addEventListener('keydown', onTabMenuKeydown)
+  window.addEventListener('blur', closeTabMenu)
+  window.addEventListener('resize', closeTabMenu)
   const el = tabsRef.value
   if (el && typeof ResizeObserver === 'function') {
     tabsObserver = new ResizeObserver(() => {
@@ -334,6 +405,11 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener(TAURI_DROP_EVENT, onTauriDropEvent)
+  document.removeEventListener('click', closeTabMenu)
+  document.removeEventListener('contextmenu', onDocumentContextMenu)
+  document.removeEventListener('keydown', onTabMenuKeydown)
+  window.removeEventListener('blur', closeTabMenu)
+  window.removeEventListener('resize', closeTabMenu)
   tabsObserver?.disconnect()
   tabsObserver = null
 })
@@ -432,12 +508,24 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
             :aria-selected="tab.snapshot.documentId === documents.activeId"
             @click="documents.setActive(tab.snapshot.documentId)"
             @keydown.enter="documents.setActive(tab.snapshot.documentId)"
+            @contextmenu.prevent.stop="openTabMenu($event, tab.snapshot.documentId)"
           >
             <span class="md-badge">M↓</span>
             <span class="name" :title="tab.snapshot.relativePath ?? tab.snapshot.title">{{
               tab.snapshot.title
             }}</span>
-            <span v-if="tab.snapshot.dirty" class="dirty" aria-label="未保存" />
+            <span
+              v-if="tab.snapshot.dirty && tab.snapshot.existsOnDisk"
+              class="dirty"
+              aria-label="未保存"
+            />
+            <span
+              v-if="!tab.snapshot.existsOnDisk"
+              class="unsaved-mark"
+              title="尚未保存到本地"
+              aria-label="未保存到本地"
+              >*</span
+            >
             <button
               class="close"
               title="关闭标签"
@@ -609,6 +697,43 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
     <DocumentArea />
     <AiDock />
     <StatusBar />
+
+    <div
+      v-if="tabMenuView"
+      class="popup tab-menu"
+      role="menu"
+      aria-label="标签关闭操作"
+      :style="{ left: `${tabMenuView.x}px`, top: `${tabMenuView.y}px` }"
+      @click.stop
+      @contextmenu.prevent
+    >
+      <button
+        type="button"
+        role="menuitem"
+        :disabled="!tabMenuView.hasLeft"
+        @click="runTabMenu('left')"
+      >
+        关闭左侧标签
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        :disabled="!tabMenuView.hasRight"
+        @click="runTabMenu('right')"
+      >
+        关闭右侧标签
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        :disabled="!tabMenuView.hasOthers"
+        @click="runTabMenu('others')"
+      >
+        关闭其他标签
+      </button>
+      <div class="sep" />
+      <button type="button" role="menuitem" @click="runTabMenu('all')">关闭全部标签</button>
+    </div>
   </section>
 </template>
 
@@ -676,8 +801,23 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
   padding: 2px 6px;
 }
 
-.doc-tab[draggable='true'] {
+.doc-tab {
   position: relative;
+}
+
+.doc-tab .unsaved-mark {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+  pointer-events: none;
+  user-select: none;
+}
+
+.doc-tab[draggable='true'] {
   cursor: grab;
 }
 
@@ -726,5 +866,11 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
   font-size: 11px;
   letter-spacing: 0.2px;
   pointer-events: none;
+}
+
+.tab-menu {
+  z-index: 70;
+  min-width: 176px;
+  -webkit-app-region: no-drag;
 }
 </style>

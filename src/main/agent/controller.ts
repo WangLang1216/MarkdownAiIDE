@@ -76,8 +76,7 @@ interface Deps {
 
 const TOOL_TITLES: Record<string, string> = {
   get_active_document: '读取当前文档',
-  open_workspace_file: '打开工作区文件',
-  list_workspace_files: '浏览工作区文件',
+  list_open_tabs: '浏览打开的标签',
   search_documents: '搜索文档',
   get_document_outline: '读取标题大纲',
   read_section: '读取章节',
@@ -200,10 +199,9 @@ export class AgentController {
       : this.deps.providers.getDefault()
     if (!provider.capabilities.text) throw new AppError('CAPABILITY_MISSING', '当前模型不支持文本生成。')
 
-    const workspace = this.deps.workspace.getCurrent()
     const approvalMode = this.deps.settings.get().agent.approvalMode
-    const scope = resolveAgentScope(data.scope, approvalMode, Boolean(workspace))
     const activeDocument = data.documentId ? await this.deps.documents.syncForAgent(data.documentId) : null
+    const scope = resolveAgentScope(data.scope, approvalMode, this.deps.documents.listOpen().length)
     if (scope === 'selection' && (
       !activeDocument || !data.selection || data.selection.from >= data.selection.to ||
       data.selection.to > activeDocument.text.length
@@ -227,7 +225,7 @@ export class AgentController {
     const summary: TaskSummary = {
       taskId,
       documentId: activeDocument?.documentId ?? null,
-      documentTitle: activeDocument?.title ?? '工作区',
+      documentTitle: activeDocument?.title ?? '未打开文稿',
       prompt: data.prompt,
       status: 'running',
       createdAt: Date.now()
@@ -259,8 +257,7 @@ export class AgentController {
       activeDocument,
       attachments,
       citationBundle,
-      sourceIds,
-      workspace
+      sourceIds
     ).catch((error) => {
       if (record.abort.signal.aborted) return
       const info = toErrorInfo(error)
@@ -307,12 +304,12 @@ export class AgentController {
     activeDocument: DocumentSnapshot | null,
     attachments: Attachment[],
     citationBundle: ContextBundle,
-    sourceIds: string[],
-    workspace: ReturnType<WorkspaceService['getCurrent']>
+    sourceIds: string[]
   ): Promise<void> {
     const provider = this.deps.providers.get(providerId)
     const adapter = this.deps.providers.adapterFor(provider)
     const settings = this.deps.settings.get()
+    const openTabs = this.deps.documents.listOpen()
     const visionAvailable = provider.capabilities.vision
     const toolCalling = provider.capabilities.toolCalling
     const webStatus = this.deps.web.status()
@@ -344,9 +341,8 @@ export class AgentController {
     }
 
     const systemPrompt = buildSystemPrompt({
-      workspaceName: workspace?.name ?? null,
-      workspaceId: workspace?.workspaceId ?? null,
       activeDocument,
+      openTabs,
       outline,
       selection,
       attachments: attachments.map((item) => ({ name: item.name, mime: item.mime })),
@@ -380,15 +376,20 @@ export class AgentController {
       }
     ]
 
+    // 标签范围可读取与修改任务启动时仍在标签栏的全部文稿；其他范围只授权当前文稿
+    const allowedDocumentIds = new Set<string>(
+      input.scope === 'tabs' ? openTabs.map((tab) => tab.documentId) : []
+    )
+    if (activeDocument) allowedDocumentIds.add(activeDocument.documentId)
+
     const context: ToolContext = {
       taskId: record.taskId,
       activeDocumentId: activeDocument?.documentId ?? null,
-      workspaceId: workspace?.workspaceId ?? null,
       scope: input.scope,
       ...(selection ? { selection: { from: selection.from, to: selection.to } } : {}),
       attachmentIds: attachments.map((item) => item.attachmentId),
       sourceIds,
-      allowedDocumentIds: new Set(activeDocument ? [activeDocument.documentId] : []),
+      allowedDocumentIds,
       citationBundle,
       citationQuery: input.prompt,
       webCallBudget: webEnabled ? settings.web.maxCallsPerTask : 0
@@ -414,7 +415,12 @@ export class AgentController {
               model: provider.model,
               messages,
               tools: toolCalling
-                ? agentToolsFor({ mode: input.mode, webEnabled, browserEnabled })
+                ? agentToolsFor({
+                    mode: input.mode,
+                    webEnabled,
+                    browserEnabled,
+                    scope: input.scope
+                  })
                 : [],
               temperature: settings.agent.temperature,
               maxOutputTokens: 4096,

@@ -74,12 +74,11 @@ function subscribe(): void {
       // 外部打开（双击文件、第二实例）必须立刻成为当前文稿并进入只读状态，
       // 同时让侧栏定位到它，避免误改工作区外的文件
       documents.upsertFromOutside(snapshot, true)
-      workspace.revealDocument(snapshot.workspaceId, snapshot.relativePath)
+      void workspace.revealDocument(snapshot.workspaceId, snapshot.relativePath)
     }),
     window.api.on.settingsChanged((next) => {
       settings.settings = next
       settings.apply()
-      void settings.refreshThemeCss()
     }),
     window.api.on.toast((event) => ui.toast(event.message, event.tone))
   )

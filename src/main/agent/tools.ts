@@ -4,11 +4,10 @@
  */
 
 import type { ProviderToolDefinition } from '../providers/types'
-import type { ChangeOperation, SourceChunk, WebFreshness } from '@shared/types'
+import type { DocumentService } from '../documents/service'
+import type { AgentTaskScope, ChangeOperation, SourceChunk, WebFreshness } from '@shared/types'
 import { AppError, messageOf } from '@shared/errors'
 import { parseOutline, parseSections, countText, toPlainExcerpt } from '@shared/markdown/outline'
-import type { DocumentService } from '../documents/service'
-import type { WorkspaceService } from '../workspace/service'
 import type { ChangeService } from '../changes/service'
 import { planOperation } from '../changes/engine'
 import type { ReferenceService, ContextBundle } from '../references/service'
@@ -106,28 +105,6 @@ const operationSchema = {
       },
       required: ['kind', 'guard', 'from', 'to', 'expectedOldText', 'newText'],
       additionalProperties: false
-    },
-    {
-      type: 'object',
-      properties: {
-        kind: { const: 'create_document' },
-        workspaceId: { type: 'string' },
-        relativePath: { type: 'string', description: '工作区相对路径，必须以 .md 或 .txt 结尾' },
-        content: { type: 'string' },
-        ifExists: { const: 'fail' }
-      },
-      required: ['kind', 'workspaceId', 'relativePath', 'content', 'ifExists'],
-      additionalProperties: false
-    },
-    {
-      type: 'object',
-      properties: {
-        kind: { const: 'delete_document' },
-        guard: guardSchema,
-        recovery: { const: 'trash_or_recovery' }
-      },
-      required: ['kind', 'guard', 'recovery'],
-      additionalProperties: false
     }
   ]
 } as const
@@ -140,27 +117,13 @@ export const AGENT_TOOLS: ProviderToolDefinition[] = [
     parameters: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
-    name: 'open_workspace_file',
-    description: '按工作区相对路径打开一个 Markdown/TXT 文件用于读取或修改，返回文档 ID、版本、hash 与大纲。',
-    parameters: {
-      type: 'object',
-      properties: { relativePath: { type: 'string' } },
-      required: ['relativePath'],
-      additionalProperties: false
-    }
-  },
-  {
-    name: 'list_workspace_files',
-    description: '列出当前工作区内的文本文件（相对路径、大小、是否已打开）。',
-    parameters: {
-      type: 'object',
-      properties: { limit: { type: 'integer', minimum: 1, maximum: 200 } },
-      additionalProperties: false
-    }
+    name: 'list_open_tabs',
+    description: '列出标签栏中打开的全部文稿（文档 ID、标题、是否当前、是否有未保存修改、字数），用于在多个标签之间定位。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'search_documents',
-    description: '在工作区已打开文档与磁盘文本中搜索关键词，返回文件、行号与片段。',
+    description: '在标签栏打开的全部文稿中搜索关键词，返回文稿、行号与片段。',
     parameters: {
       type: 'object',
       properties: {
@@ -297,16 +260,18 @@ export const AGENT_TOOLS: ProviderToolDefinition[] = [
   }
 ]
 
-/** 按任务模式与联网开关裁剪工具清单，避免模型看到当前不可用的能力。 */
+/** 按任务模式、范围与联网开关裁剪工具清单，避免模型看到当前不可用的能力。 */
 export function agentToolsFor(options: {
   mode: 'edit' | 'ask'
   webEnabled: boolean
   browserEnabled?: boolean
+  scope?: AgentTaskScope
 }): ProviderToolDefinition[] {
   return AGENT_TOOLS.filter((tool) => {
     if (options.mode === 'ask' && tool.name === 'propose_changes') return false
     if (!options.webEnabled && WEB_TOOL_NAMES.has(tool.name)) return false
     if (tool.name === 'browse_page' && options.browserEnabled !== true) return false
+    if (tool.name === 'list_open_tabs' && options.scope !== 'tabs') return false
     return true
   })
 }
@@ -317,10 +282,8 @@ export interface ToolContext {
   taskId: string
   /** 当前任务初始关联的活动文稿会话标识。 */
   activeDocumentId: string | null
-  /** 任务启动时的工作区，阻止切换工作区后改写其他文件。 */
-  workspaceId: string | null
-  /** 限定工具运行在选区、文稿或工作区范围。 */
-  scope: 'selection' | 'document' | 'workspace'
+  /** 限定工具运行在选区、当前文稿或标签栏全部文件范围。 */
+  scope: AgentTaskScope
   /** 用于限定上下文或操作目标的当前源码选区。 */
   selection?: { from: number; to: number }
   /** 本次操作选用的附件标识列表。 */
@@ -353,7 +316,6 @@ export interface ToolOutcome {
 
 interface Deps {
   documents: DocumentService
-  workspace: WorkspaceService
   changes: ChangeService
   references: ReferenceService
   web: WebService
@@ -381,10 +343,8 @@ export class AgentTools {
       switch (name) {
         case 'get_active_document':
           return this.getActiveDocument(context)
-        case 'open_workspace_file':
-          return await this.openWorkspaceFile(String(rawArgs.relativePath ?? ''), context)
-        case 'list_workspace_files':
-          return await this.listWorkspaceFiles(Number(rawArgs.limit ?? 80), context)
+        case 'list_open_tabs':
+          return this.listOpenTabs(context)
         case 'search_documents':
           return await this.searchDocuments(String(rawArgs.query ?? ''), Number(rawArgs.limit ?? 30), context)
         case 'get_document_outline':
@@ -428,7 +388,10 @@ export class AgentTools {
     const id = documentId || context.activeDocumentId
     if (!id) throw new AppError('TARGET_AMBIGUOUS', '当前没有打开的文档，请先指定目标文件。')
     if (!context.allowedDocumentIds.has(id)) {
-      throw new AppError('OUT_OF_SCOPE', '该文档不在本任务授权范围内，请先通过 open_workspace_file 打开。')
+      throw new AppError('OUT_OF_SCOPE', '该文档不在本任务授权范围内，只能操作本次任务开始时仍在标签栏的文稿。')
+    }
+    if (context.scope === 'tabs' && !this.deps.documents.listOpen().some((tab) => tab.documentId === id)) {
+      throw new AppError('OUT_OF_SCOPE', '该文稿已不在标签栏中，请重新发起任务。')
     }
     return id
   }
@@ -436,6 +399,16 @@ export class AgentTools {
   private getActiveDocument(context: ToolContext): ToolOutcome {
     if (!context.activeDocumentId) {
       return { ok: false, summary: '没有活动文档', result: { error: '当前没有打开的文档。' } }
+    }
+    if (
+      context.scope === 'tabs' &&
+      !this.deps.documents.listOpen().some((tab) => tab.documentId === context.activeDocumentId)
+    ) {
+      return {
+        ok: false,
+        summary: '当前文稿已不在标签栏',
+        result: { error: '当前文稿已关闭，请重新发起任务。' }
+      }
     }
     const session = this.deps.documents.getSession(context.activeDocumentId)
     const stats = countText(session.text)
@@ -466,61 +439,34 @@ export class AgentTools {
     }
   }
 
-  private async openWorkspaceFile(relativePath: string, context: ToolContext): Promise<ToolOutcome> {
-    if (!relativePath) throw new AppError('INVALID_INPUT', '缺少 relativePath。')
-    const workspace = this.deps.workspace.getCurrent()
-    if (!workspace) throw new AppError('OUT_OF_SCOPE', '尚未打开工作区。')
-    const abs = await this.deps.workspace.resolveExisting(relativePath)
-    const snapshot = await this.deps.documents.openHeadless(abs)
-    context.allowedDocumentIds.add(snapshot.documentId)
-    return {
-      ok: true,
-      summary: `打开《${snapshot.title}》`,
-      result: clip({
-        documentId: snapshot.documentId,
-        title: snapshot.title,
-        relativePath: snapshot.relativePath,
-        revision: snapshot.revision,
-        contentHash: snapshot.contentHash,
-        dirty: snapshot.dirty,
-        outline: parseOutline(snapshot.text),
-        words: countText(snapshot.text).words
-      })
-    }
-  }
-
-  private async listWorkspaceFiles(limit: number, _context: ToolContext): Promise<ToolOutcome> {
-    const workspace = this.deps.workspace.getCurrent()
-    if (!workspace) {
-      return { ok: false, summary: '未打开工作区', result: { error: '尚未打开工作区，只能操作当前文档。' } }
-    }
-    const files = await this.deps.workspace.listTextFiles()
-    const open = new Map(
-      this.deps.documents.listOpen().map((snapshot) => [snapshot.relativePath, snapshot.documentId])
-    )
-    const items = files.slice(0, Math.min(limit, 200)).map((file) => ({
-      relativePath: file.relativePath,
-      name: file.name,
-      size: file.size,
-      documentId: open.get(file.relativePath) ?? null
+  private listOpenTabs(context: ToolContext): ToolOutcome {
+    const tabs = this.deps.documents.listOpen().map((snapshot) => ({
+      documentId: snapshot.documentId,
+      title: snapshot.title,
+      relativePath: snapshot.relativePath,
+      active: snapshot.documentId === context.activeDocumentId,
+      dirty: snapshot.dirty,
+      revision: snapshot.revision,
+      contentHash: snapshot.contentHash,
+      characters: snapshot.text.length
     }))
     return {
       ok: true,
-      summary: `列出 ${items.length} 个工作区文件`,
+      summary: `标签栏中有 ${tabs.length} 个文稿`,
       result: clip({
-        workspaceId: workspace.workspaceId,
-        workspaceName: workspace.name,
-        total: files.length,
-        files: items,
-        note: '修改未打开的文件前，请先调用 open_workspace_file 获取 documentId 与版本。'
+        total: tabs.length,
+        tabs,
+        note: '读取或修改其他标签时，将其 documentId 作为 documentId 参数传入；只能操作标签栏中已打开的文稿。'
       })
     }
   }
 
-  private async searchDocuments(query: string, limit: number, _context: ToolContext): Promise<ToolOutcome> {
+  private async searchDocuments(query: string, limit: number, context: ToolContext): Promise<ToolOutcome> {
     if (!query.trim()) throw new AppError('INVALID_INPUT', '搜索关键词不能为空。')
     const hits = []
+    // 只搜索本任务已授权的文稿：仅此文档只命中当前文稿，标签范围命中授权时仍在标签栏的文稿
     for (const snapshot of this.deps.documents.listOpen()) {
+      if (!context.allowedDocumentIds.has(snapshot.documentId)) continue
       const lower = snapshot.text.toLowerCase()
       const needle = query.toLowerCase()
       let index = lower.indexOf(needle)
@@ -529,22 +475,19 @@ export class AgentTools {
         const lineStart = snapshot.text.lastIndexOf('\n', index) + 1
         const lineEnd = snapshot.text.indexOf('\n', index)
         hits.push({
-          relativePath: snapshot.relativePath,
           documentId: snapshot.documentId,
+          title: snapshot.title,
+          relativePath: snapshot.relativePath,
           line: snapshot.text.slice(0, lineStart).split('\n').length,
           excerpt: snapshot.text
             .slice(lineStart, lineEnd === -1 ? index + 120 : lineEnd)
             .trim()
             .slice(0, 180),
-          unsaved: true
+          dirty: snapshot.dirty
         })
         index = lower.indexOf(needle, index + needle.length)
         count += 1
       }
-    }
-    if (this.deps.workspace.getCurrent()) {
-      const diskHits = await this.deps.workspace.search(query, Math.max(1, Math.min(limit, 60)))
-      for (const hit of diskHits) hits.push({ ...hit, unsaved: false })
     }
     const deduped = hits.slice(0, Math.max(1, Math.min(limit, 60)))
     return { ok: true, summary: `搜索到 ${deduped.length} 处匹配`, result: clip({ query, hits: deduped }) }
@@ -632,24 +575,24 @@ export class AgentTools {
   }
 
   private async propose(raw: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome> {
-    if (context.scope === 'workspace' && (!context.workspaceId ||
-        this.deps.workspace.getCurrent()?.workspaceId !== context.workspaceId)) {
-      throw new AppError('OUT_OF_SCOPE', '任务的工作区已变化，请重新发起任务。')
-    }
     const operations = Array.isArray(raw.operations) ? (raw.operations as ChangeOperation[]) : []
+    const openIds = new Set(this.deps.documents.listOpen().map((tab) => tab.documentId))
     for (const operation of operations) {
-      if ('guard' in operation && !context.allowedDocumentIds.has(operation.guard.documentId)) {
+      if (!('guard' in operation)) {
+        throw new AppError('OUT_OF_SCOPE', '当前不支持新建文稿，请先在标签栏中打开要修改的文件。')
+      }
+      if (operation.kind === 'delete_document') {
+        throw new AppError('OUT_OF_SCOPE', '当前不支持删除文稿，只能修改标签栏中已打开的文稿。')
+      }
+      const targetId = operation.guard.documentId
+      if (context.scope !== 'tabs' && targetId !== context.activeDocumentId) {
+        throw new AppError('OUT_OF_SCOPE', '修改其他标签需要将 AI 作用范围设为「标签栏中的全部文件」。')
+      }
+      if (!context.allowedDocumentIds.has(targetId)) {
         throw new AppError('OUT_OF_SCOPE', '提案包含未授权的文档。')
       }
-      if ('guard' in operation && operation.guard.documentId !== context.activeDocumentId &&
-        this.deps.documents.getSession(operation.guard.documentId).workspaceId !== context.workspaceId) {
-        throw new AppError('OUT_OF_SCOPE', '提案包含任务工作区之外的文档。')
-      }
-      if (context.scope !== 'workspace' && (
-        !('guard' in operation) || operation.kind === 'delete_document' ||
-        operation.guard.documentId !== context.activeDocumentId
-      )) {
-        throw new AppError('OUT_OF_SCOPE', '新建、删除或修改其他文档需要将任务范围设为工作区。')
+      if (context.scope === 'tabs' && !openIds.has(targetId)) {
+        throw new AppError('OUT_OF_SCOPE', '提案包含已关闭的标签，请重新读取后再提交。')
       }
     }
 

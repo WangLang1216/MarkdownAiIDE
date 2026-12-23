@@ -13,13 +13,13 @@ import type { AppSettings, PartialSettings, RecentEntry } from '@shared/types'
 
 /** 定义首次启动、设置缺省及重置时使用的默认值。 */
 export const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   appearance: { themeMode: 'light' },
   fileIcon: { id: DEFAULT_MD_FILE_ICON },
   typography: {
     fontFamily: 'sans',
     fontSize: 14,
-    lineHeight: 2.05,
+    lineHeight: 2.2,
     maxWidth: 740,
     docThemeId: 'default'
   },
@@ -214,7 +214,7 @@ export class SettingsStore {
 
   private normalize(settings: AppSettings): AppSettings {
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       appearance: {
         themeMode: ['light', 'dark', 'system'].includes(settings.appearance.themeMode)
           ? settings.appearance.themeMode
@@ -230,9 +230,11 @@ export class SettingsStore {
           ? settings.typography.fontFamily
           : 'sans',
         fontSize: clamp(settings.typography.fontSize, 12, 22, 14),
-        lineHeight: clamp(settings.typography.lineHeight, 1.4, 2.4, 2.05),
+        lineHeight: clamp(settings.typography.lineHeight, 1.4, 2.6, 2.2),
         maxWidth: clamp(settings.typography.maxWidth, 560, 1100, 740),
-        docThemeId: settings.typography.docThemeId || 'default'
+        docThemeId: ['default', 'serif', 'minimal'].includes(settings.typography.docThemeId)
+          ? settings.typography.docThemeId
+          : 'default'
       },
       editor: {
         autosave: Boolean(settings.editor.autosave),
@@ -350,6 +352,11 @@ export class SettingsStore {
     // v1 的设置结构里没有联网字段，旧配置从未表达过这一意愿；
     // 升级到 v2 时统一按“默认开启”处理，用户之后手动关闭会被正常保留。
     if ((parsed.schemaVersion ?? 1) < 2) merged.web = { ...merged.web, enabled: true }
+    // v3 把默认行距从 2.05 放宽到 2.2：仍停留在旧默认值的配置一起放宽，
+    // 用户手动调过（或选了紧凑/宽松）的行距保持不动。
+    if ((parsed.schemaVersion ?? 1) < 3 && merged.typography.lineHeight === 2.05) {
+      merged.typography = { ...merged.typography, lineHeight: 2.2 }
+    }
     return this.normalize(merged)
   }
 

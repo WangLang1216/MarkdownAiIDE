@@ -7,6 +7,7 @@
 import { Prec } from '@codemirror/state'
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view'
 import { ELEMENT_SNIPPETS, EXTENDED_SNIPPETS, type SnippetDefinition } from './snippets'
+import { ICON_PATHS } from '../lib/icons'
 
 /** 选中某个元素后的回调；range 是 `/` 到光标的源码区间，插入前先删掉。 */
 export interface SlashMenuOptions {
@@ -41,6 +42,11 @@ const GLYPHS: Record<string, string> = {
   deflist: 'dl',
   toc: '☰',
   emoji: '☺'
+}
+
+/** 个别元素使用与侧栏/顶栏一致的线性图标，而不是文字记号。 */
+const GLYPH_ICONS: Record<string, string> = {
+  ordered: 'ordered-list'
 }
 
 /** 图片要拉起文件选择器，仍走左侧面板的插入流程。 */
@@ -193,13 +199,18 @@ class SlashMenu {
       this.dom = dom
     }
     this.dom.innerHTML = list
-      .map(
-        (item, index) => `
+      .map((item, index) => {
+        const icon = GLYPH_ICONS[item.id]
+        const glyph = item.glyph ?? GLYPHS[item.id] ?? item.label.slice(0, 1)
+        const badge = icon
+          ? `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON_PATHS[icon]}</svg>`
+          : escapeHtml(glyph)
+        return `
         <button class="slash-item" type="button" role="option" data-index="${index}" data-active="${index === this.active}" aria-selected="${index === this.active}">
-          <span class="slash-glyph">${escapeHtml(item.glyph ?? GLYPHS[item.id] ?? item.label.slice(0, 1))}</span>
+          <span class="slash-glyph">${badge}</span>
           <span class="slash-text"><b>${escapeHtml(item.label)}</b><small>${escapeHtml(hintFor(item))}</small></span>
         </button>`
-      )
+      })
       .join('')
     this.position()
   }

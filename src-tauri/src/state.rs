@@ -73,7 +73,7 @@ impl AppState {
         let changes = Arc::new(Mutex::new(ChangeService::new(paths.clone())));
         let predictions = Arc::new(Mutex::new(PredictionService::new()));
         let bridge = Arc::new(EditorBridge::new());
-        let themes = Arc::new(ThemeService::new(paths.clone()));
+        let themes = Arc::new(ThemeService::new());
         let runtime = Runtime {
             paths: paths.clone(),
             settings: Arc::clone(&settings),

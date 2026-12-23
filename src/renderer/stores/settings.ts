@@ -1,5 +1,5 @@
 /**
- * 设置与外观：应用主题、文稿排版、文稿主题 CSS 注入。
+ * 设置与外观：应用主题与文稿排版。
  * 应用外观与文稿主题严格分离。
  */
 
@@ -10,10 +10,10 @@ import { DEFAULT_MD_FILE_ICON } from '@shared/fileIcon'
 import { docThemePreset, resolveArticleTypography } from '@shared/docTheme'
 
 const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   appearance: { themeMode: 'light' },
   fileIcon: { id: DEFAULT_MD_FILE_ICON },
-  typography: { fontFamily: 'sans', fontSize: 14, lineHeight: 2.05, maxWidth: 740, docThemeId: 'default' },
+  typography: { fontFamily: 'sans', fontSize: 14, lineHeight: 2.2, maxWidth: 740, docThemeId: 'default' },
   editor: {
     autosave: true,
     autosaveDelayMs: 1200,
@@ -50,28 +50,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const themes = ref<DocThemeInfo[]>([])
   const loaded = ref(false)
   const systemDark = ref(false)
-  const themeCss = ref('')
 
   const resolvedTheme = computed<'light' | 'dark'>(() => {
     const mode: ThemeMode = settings.value.appearance.themeMode
     if (mode === 'system') return systemDark.value ? 'dark' : 'light'
     return mode
-  })
-
-  const activeTheme = computed<DocThemeInfo>(() => {
-    const id = settings.value.typography.docThemeId
-    return (
-      themes.value.find((theme) => theme.themeId === id) ??
-      themes.value[0] ?? {
-        themeId: 'default',
-        name: '小彭友 · 默认',
-        kind: 'builtin',
-        builtinFont: 'sans',
-        cssScopeId: null,
-        report: null,
-        createdAt: 0
-      }
-    )
   })
 
   const isDark = computed(() => resolvedTheme.value === 'dark')
@@ -89,7 +72,6 @@ export const useSettingsStore = defineStore('settings', () => {
     themes.value = themeList
     loaded.value = true
     apply()
-    await refreshThemeCss()
   }
 
   async function update(patch: PartialSettings): Promise<void> {
@@ -101,7 +83,6 @@ export const useSettingsStore = defineStore('settings', () => {
   async function reset(): Promise<void> {
     settings.value = await window.api.settings.reset()
     apply()
-    await refreshThemeCss()
   }
 
   /**
@@ -138,53 +119,10 @@ export const useSettingsStore = defineStore('settings', () => {
     apply()
   }
 
-  async function refreshThemeCss(): Promise<void> {
-    const theme = activeTheme.value
-    if (theme.kind !== 'imported') {
-      themeCss.value = ''
-      removeThemeStyle()
-      return
-    }
-    themeCss.value = await window.api.themes.css(theme.themeId)
-    let style = document.getElementById('doc-theme-style') as HTMLStyleElement | null
-    if (!style) {
-      style = document.createElement('style')
-      style.id = 'doc-theme-style'
-      document.head.append(style)
-    }
-    style.textContent = themeCss.value
-  }
-
-  function removeThemeStyle(): void {
-    document.getElementById('doc-theme-style')?.remove()
-  }
-
-  async function importTheme(): Promise<{ theme: DocThemeInfo; report: unknown } | null> {
-    const result = await window.api.themes.import()
-    if (!result) return null
-    // 先导入并展示兼容报告，由用户确认后再启用，避免突然改变正文排版
-    themes.value = await window.api.themes.list()
-    return result as unknown as { theme: DocThemeInfo; report: unknown }
-  }
-
   async function activateTheme(themeId: string): Promise<void> {
     themes.value = await window.api.themes.activate(themeId)
     settings.value = await window.api.settings.get()
     apply()
-    await refreshThemeCss()
-  }
-
-  async function removeTheme(themeId: string): Promise<void> {
-    themes.value = await window.api.themes.remove(themeId)
-    settings.value = await window.api.settings.get()
-    apply()
-    await refreshThemeCss()
-  }
-
-  async function refreshThemes(): Promise<void> {
-    themes.value = await window.api.themes.list()
-    apply()
-    await refreshThemeCss()
   }
 
   async function refreshAppInfo(): Promise<void> {
@@ -198,8 +136,6 @@ export const useSettingsStore = defineStore('settings', () => {
     appInfo,
     themes,
     loaded,
-    themeCss,
-    activeTheme,
     resolvedTheme,
     isDark,
     load,
@@ -207,11 +143,7 @@ export const useSettingsStore = defineStore('settings', () => {
     reset,
     apply,
     initSystemTheme,
-    refreshThemeCss,
-    importTheme,
     activateTheme,
-    removeTheme,
-    refreshThemes,
     refreshAppInfo
   }
 })

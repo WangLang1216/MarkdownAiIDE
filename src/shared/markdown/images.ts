@@ -61,7 +61,7 @@ export function findDataImages(text: string): DataImageMatch[] {
 export function isLocalImageRef(src: string): boolean {
   const value = src.trim().replace(/^<|>$/g, '')
   if (!value) return false
-  if (/^(?:https?:|data:|mdres:|mdtheme:|#)/i.test(value)) return false
+  if (/^(?:https?:|data:|mdres:|#)/i.test(value)) return false
   if (/^[a-zA-Z]:[\\/]/.test(value) || value.startsWith('file:')) return false
   return true
 }

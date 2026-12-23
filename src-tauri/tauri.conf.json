@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "小彭友",
-  "version": "2.0.0",
-  "identifier": "cn.moye.markdownide",
+  "version": "2.0.1",
+  "identifier": "cn.xiaopengyou.markdownide",
   "build": {
     "beforeDevCommand": "npm run dev:web",
     "devUrl": "http://localhost:1420",
@@ -28,7 +28,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: mdres: mdtheme: https:; font-src 'self' data: mdtheme:; media-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: mdres: https:; font-src 'self' data:; media-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
@@ -40,6 +40,7 @@
       "nsis"
     ],
     "category": "Productivity",
+    "publisher": "小彭",
     "shortDescription": "本地优先的 Markdown 桌面编辑器",
     "longDescription": "小彭友是一款本地优先的 Markdown 桌面编辑器，内置文档 Agent，支持实时渲染、工作区管理、主题与多格式导出。",
     "copyright": "Copyright © 2026 MoYe Contributors",

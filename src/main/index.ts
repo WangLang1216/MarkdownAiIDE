@@ -54,7 +54,7 @@ function createUnreadDot(): Electron.NativeImage {
 }
 
 registerMediaScheme()
-if (process.platform === 'win32') app.setAppUserModelId('cn.moye.markdownide')
+if (process.platform === 'win32') app.setAppUserModelId('cn.xiaopengyou.markdownide')
 app.setName('墨页')
 /** 开发/预览进程改用独立数据目录，避免与已安装版本争用单实例锁与磁盘缓存 */
 const devUserData = isolateDevUserData()
@@ -180,14 +180,13 @@ async function bootstrap(): Promise<void> {
   await styles.load()
   const prediction = new PredictionService(providers, documents, references, styles, settings)
   const themes = new ThemeService(settings)
-  await themes.load()
   const media = new MediaService(documents, workspace)
   const exports = new ExportService(documents, media, settings)
-  media.registerProtocols(() => appPaths().themesDir)
+  media.registerProtocols()
 
   const web = new WebService(settings, secrets)
   const browser = new BrowserService(settings)
-  const tools = new AgentTools({ documents, workspace, changes, references, web, browser })
+  const tools = new AgentTools({ documents, changes, references, web, browser })
   const agent = new AgentController({
     providers,
     documents,

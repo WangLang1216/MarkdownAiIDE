@@ -61,7 +61,7 @@
 | `web.rs` | Tavily/博查/SearXNG/元宝检索、正文提取、公网地址校验、无头浏览器渲染 | `main/agent/web.ts`、`references/web.ts`、`browser.ts` |
 | `references.rs` | 多格式解析（Markdown/文本/HTML/PDF/DOCX/PPTX/XLSX/ODT 等）、章节切片、上下文预算、脚注编译、摘要 | `main/references/service.ts`、`office.ts` |
 | `attachments.rs` / `styles.rs` | 附件缓存、视觉 data URL；风格预设与描述/摘要 | 对应 `main/*/service.ts` |
-| `themes.rs` | 内置主题、导入 Typora CSS、资源内联、选择器隔离、兼容性报告 | `main/themes/service.ts`、`shared/theme/scoping.ts` |
+| `themes.rs` | 内置文稿主题列表与切换 | `main/themes/service.ts` |
 | `fileicon.rs` | `.md` 文件图标切换（HKCU ProgID DefaultIcon + 外壳通知） | `main/app/fileIcon.ts` |
 | `watcher.rs` | 工作区 `notify` 递归监听、节流广播、文稿外部变更检测 | `main/index.ts` 的 chokidar 监听 |
 | `updater.rs` | GitHub Releases 检查、下载进度、启动安装 | `main/app/updates.ts` |
@@ -78,7 +78,7 @@
 | 更新 | `update_*` | `update_state`、`update_check`、`update_download`、`update_install` |
 | 文稿 | `documents_*` | `documents_open_dropped`、`documents_update`、`documents_save`、`documents_resolve_conflict` |
 | 工作区 | `workspace_*` | `workspace_tree`、`workspace_create_file`、`workspace_rename`、`workspace_search` |
-| 设置/模型/风格/主题 | `settings_*`、`providers_*`、`styles_*`、`themes_*` | `settings_update`、`providers_test`、`themes_import` |
+| 设置/模型/风格/主题 | `settings_*`、`providers_*`、`styles_*`、`themes_*` | `settings_update`、`providers_test`、`themes_activate` |
 | 联网 | `web_*` | `web_status`、`web_save_secret`、`web_test` |
 | Agent/变更/附件/参考/续写 | `agent_*`、`changes_*`、`attachments_*`、`references_*`、`prediction_*` | `agent_start`、`agent_answer`、`changes_accept` |
 | 导出 | `exports_*` | `exports_save_pdf`、`exports_pandoc_convert` |
@@ -171,9 +171,9 @@ agent_start(input)
 
 `watcher.rs` 后台任务维护 `notify` 递归监听器；文件变化经 280ms 节流后广播 `workspace-changed`，并在延迟 120ms 后检查全部已打开文稿：无本地修改且磁盘变化时自动重载并广播 `document-changed`（origin=`external`）；存在未保存修改时广播 `document-conflict`。
 
-### 5.8 主题导入、图标与更新
+### 5.8 文稿主题、图标与更新
 
-- **主题**：`themes_import` 选择 CSS → 校验大小 → 本地 `url()` 资源转 data URL（远程资源替换为 `none` 并计数）→ 选择器加 `[data-doc-theme="doc-theme_…"]` 作用域（递归处理 `@media/@supports`，保留 `@font-face/@keyframes`）→ 生成覆盖度报告与 `meta.json` / `theme.css` / `live.css`。
+- **主题**：`themes_list` 返回三款内置排版主题，`themes_activate` 校验主题标识后把 `typography.docThemeId` 写入设置；字体、版心宽度与装饰规则由前端 `shared/docTheme.ts` 和 `doc-themes.css` 统一解析，不加载外部 CSS。
 - **图标**：`app_apply_file_icon` 从资源目录/安装目录/开发目录查找 `.ico`，通过 PowerShell 写入 `HKCU\Software\Classes\<ProgID>\DefaultIcon` 并调用 `SHChangeNotify` 刷新图标缓存。
 - **更新**：`updater.rs` 按 `vX.Y.Z` 语义比较版本，下载匹配平台资产（`.exe/.msi` 等）到 `cache/updates` 并广播进度，安装时启动安装器并退出；错误状态区分网络失败与 GitHub 匿名限流。
 
@@ -189,7 +189,7 @@ agent_start(input)
 | 光标续写 | 已完成 | 限频、缓存、单在途取消与输出清理 |
 | 联网搜索/抓取、浏览器渲染 | 已完成 | Tavily/博查/SearXNG/元宝；公网校验与预算 |
 | 参考材料多格式解析 | 已完成 | Markdown/文本/CSV/JSON/HTML/PDF/DOCX/PPTX/XLSX/ODT 系列 |
-| 写作风格、附件、内置/导入主题 | 已完成 | 风格进入提示；主题导入含隔离与报告 |
+| 写作风格、附件、内置文稿主题 | 已完成 | 风格进入提示；主题仅提供三款内置排版主题与当前选择 |
 | 剪贴板图片、`.md` 图标切换、自动更新 | 已完成 | 图标为 HKCU 用户级；更新读取 GitHub Releases 资产 |
 | 托盘、单实例、拖放桥、无边框拖拽、关闭拦截 | 已完成 | 与 Electron 版体验一致 |
 
@@ -203,7 +203,7 @@ agent_start(input)
 ## 7. 验证
 
 - `npm run typecheck`：通过（Node + Web）。
-- `npm test`：19 个测试文件、128 项测试通过。
+- `npm test`：19 个测试文件、125 项测试通过。
 - `npm run build:web`：Vite 渲染端构建成功，产物位于 `out/renderer`。
 - `cargo check --target x86_64-pc-windows-msvc`：通过，零警告；`cargo fmt --check` 通过。
 - `cargo test --lib`：24 项 Rust 纯逻辑测试通过（偏移/大纲/表格/规划/差异/引注/续写/联网校验/提案冻结与审阅等）。

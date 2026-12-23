@@ -143,7 +143,7 @@ const viewMenu = computed<MenuEntry[]>(() => [
     action: () => ui.toggleOutlineSide()
   },
   {
-    label: ui.leftCollapsed ? '展开元素/文件栏' : '收起元素/文件栏',
+    label: ui.leftCollapsed ? '展开元素栏' : '收起元素栏',
     action: () => ui.toggleLeftCollapsed()
   },
   { label: ui.focusMode ? '退出专注模式' : '专注模式', action: () => ui.toggleFocus() },

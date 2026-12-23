@@ -40,7 +40,7 @@ export interface TaskTool {
 export interface TaskView {
   /** 用于关联任务状态、工具调用及事件的任务标识。 */
   taskId: string | null
-  /** 任务关联的文稿或工作区展示标题。 */
+  /** 任务关联的文稿展示标题。 */
   documentTitle: string
   /** 用户发给任务的指令文本。 */
   prompt: string
@@ -89,7 +89,7 @@ export const useAgentStore = defineStore('agent', () => {
   const attachments = ref<Attachment[]>([])
   const documents = useDocumentsStore()
   const documentId = computed(() => documents.activeId)
-  const tabKey = (id: string | null): string => id ?? 'workspace'
+  const tabKey = (id: string | null): string => id ?? 'no-document'
   const currentKey = computed(() => tabKey(documentId.value))
   const drafts = reactive<Record<string, string>>({})
   const attachmentSelections = reactive<Record<string, string[]>>({})
@@ -252,6 +252,10 @@ export const useAgentStore = defineStore('agent', () => {
       ui.toast('请先选中需要修改的内容', 'warning')
       return
     }
+    if (selectedScope === 'tabs' && documents.tabs.length === 0) {
+      ui.toast('请先在标签栏打开文稿', 'warning')
+      return
+    }
     // "选中部分"是改写目标，不需要再作为上下文重复喂给模型
     const quoted =
       !useSelection && quoteSelection.value && selection && selection.from !== selection.to
@@ -268,13 +272,15 @@ export const useAgentStore = defineStore('agent', () => {
       tasks[key] = {
         ...emptyTask(),
         status: 'running',
-        documentTitle: doc?.snapshot.title ?? '工作区',
+        documentTitle: doc?.snapshot.title ?? '未打开文稿',
         prompt: text,
         phaseLabel: '准备任务',
         text: ''
       }
       drafts[key] = ''
-      if (doc) await documents.flush(doc.snapshot.documentId)
+      // 标签范围会让模型读取全部标签，先把每份文稿的最新缓冲区同步给主进程
+      if (selectedScope === 'tabs') await documents.flushAll()
+      else if (doc) await documents.flush(doc.snapshot.documentId)
       const result = await window.api.agent.start({
         documentId: id,
         prompt: contextualPrompt,

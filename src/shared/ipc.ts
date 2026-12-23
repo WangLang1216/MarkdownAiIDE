@@ -34,7 +34,6 @@ import type {
   StyleProfile,
   TaskEvent,
   TaskSnapshot,
-  ThemeCompatibilityReport,
   DocThemeInfo,
   WorkspaceInfo,
   WorkspaceRootTree,
@@ -177,10 +176,7 @@ export const IPC = {
   },
   themes: {
     list: 'themes:list',
-    import: 'themes:import',
-    activate: 'themes:activate',
-    remove: 'themes:remove',
-    css: 'themes:css'
+    activate: 'themes:activate'
   },
   exports: {
     saveHtml: 'export:save-html',
@@ -321,14 +317,6 @@ export interface WorkspaceTreeResult {
 export interface StyleProfileInput extends Omit<StyleProfile, 'profileId' | 'version' | 'updatedAt'> {
   /** 用于定位已保存写作风格配置的标识。 */
   profileId?: string
-}
-
-/** 返回导入主题的注册信息和 CSS 兼容性报告。 */
-export interface ImportThemeResult {
-  /** 导入并登记的主题配置。 */
-  theme: DocThemeInfo
-  /** 本次导入的规则覆盖与资源兼容结果。 */
-  report: ThemeCompatibilityReport
 }
 
 /** 定义预加载层暴露给渲染进程的类型化桌面能力与事件订阅接口。 */
@@ -502,13 +490,10 @@ export interface DesktopAPI {
     request(input: PredictionRequestInput): Promise<PredictionResult | null>
     cancel(requestId: string): Promise<void>
   }
-  /** 文稿主题导入、选择及样式读取能力。 */
+  /** 内置文稿主题列表与选择能力。 */
   themes: {
     list(): Promise<DocThemeInfo[]>
-    import(): Promise<ImportThemeResult | null>
     activate(themeId: string): Promise<DocThemeInfo[]>
-    remove(themeId: string): Promise<DocThemeInfo[]>
-    css(themeId: string): Promise<string>
   }
   /** 本地文稿导出、打印和格式转换能力。 */
   exports: {

@@ -704,10 +704,7 @@ export function registerIpc(context: IpcContext): void {
   /* ------------------------------- themes ----------------------------- */
 
   handle(IPC.themes.list, async () => context.themes.list())
-  handle(IPC.themes.import, async () => context.themes.importDialog())
   handle(IPC.themes.activate, async (themeId) => context.themes.activate(asString(themeId, '主题 ID')))
-  handle(IPC.themes.remove, async (themeId) => context.themes.remove(asString(themeId, '主题 ID')))
-  handle(IPC.themes.css, async (themeId) => context.themes.css(asString(themeId, '主题 ID')))
 
   /* ------------------------------ exports ----------------------------- */
 

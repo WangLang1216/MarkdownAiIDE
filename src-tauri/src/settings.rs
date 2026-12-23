@@ -346,6 +346,15 @@ fn normalize_settings(parsed: Value) -> Value {
     ) {
         merged["appearance"]["themeMode"] = json!("light");
     }
+    if !matches!(
+        merged
+            .get("typography")
+            .and_then(|v| v.get("docThemeId"))
+            .and_then(Value::as_str),
+        Some("default" | "serif" | "minimal")
+    ) {
+        merged["typography"]["docThemeId"] = json!("default");
+    }
     merged
 }
 

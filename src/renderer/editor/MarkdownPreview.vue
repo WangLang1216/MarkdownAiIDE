@@ -38,12 +38,6 @@ watch(() => props.text, scheduleRender)
 watch(() => props.documentId, render)
 watch(() => settings.settings.editor.loadRemoteImages, render)
 watch(() => settings.isDark, render)
-watch(
-  () => settings.activeTheme.themeId,
-  () => {
-    // 主题 CSS 由全局样式注入，无需重渲染
-  }
-)
 
 onMounted(render)
 onBeforeUnmount(() => window.clearTimeout(renderTimer))
@@ -110,11 +104,7 @@ defineExpose({
 
 <template>
   <div ref="scroller" class="preview-pane" @scroll.passive="onScroll" @click="onClick">
-    <article
-      class="markdown-body"
-      :data-doc-theme="settings.activeTheme.cssScopeId ?? undefined"
-      v-html="html"
-    />
+    <article class="markdown-body" v-html="html" />
     <div v-if="bottomSpace" aria-hidden="true" :style="{ height: bottomSpace + 'px' }" />
   </div>
 </template>

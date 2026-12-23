@@ -10,7 +10,6 @@ import { useAgentStore } from '../stores/agent'
 import { useDocumentsStore } from '../stores/documents'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
-import { useWorkspaceStore } from '../stores/workspace'
 import { editorApi } from '../lib/editorApi'
 import Icon from '../components/Icon.vue'
 import PickerSelect from '../components/PickerSelect.vue'
@@ -21,7 +20,6 @@ const agent = useAgentStore()
 const documents = useDocumentsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
-const workspace = useWorkspaceStore()
 
 const updatingApproval = ref(false)
 const approvalOpen = ref(false)
@@ -32,11 +30,13 @@ const providerTrigger = ref<HTMLButtonElement | null>(null)
 const providerMenu = ref<HTMLElement | null>(null)
 const approvalMode = computed(() => settings.settings.agent.approvalMode)
 const webEnabled = computed(() => settings.settings.web.enabled)
-const automaticScope = computed(() => resolveAgentScope('auto', approvalMode.value, Boolean(workspace.info)))
+const automaticScope = computed(() =>
+  resolveAgentScope('auto', approvalMode.value, documents.tabs.length)
+)
 const approvalOptions: Record<AgentApprovalMode, { label: string; description: string; icon: string }> = {
   ask: { label: '请求批准', description: '每次修改都需你批准', icon: 'lock' },
-  assisted: { label: '帮我批准', description: '可处理工作区任务，重要或大幅修改需你批准', icon: 'shield' },
-  full_access: { label: '完全访问', description: '自动应用通过校验的工作区修改', icon: 'unlock' }
+  assisted: { label: '帮我批准', description: '可处理多个标签，重要或大幅修改需你批准', icon: 'shield' },
+  full_access: { label: '完全访问', description: '自动应用通过校验的文稿修改', icon: 'unlock' }
 }
 
 async function toggleApproval(): Promise<void> {
@@ -160,7 +160,7 @@ const hasSelection = computed(() => ui.selectionFrom !== ui.selectionTo)
 const selectionLength = computed(() => Math.max(0, ui.selectionTo - ui.selectionFrom))
 /** "选中部分"作用域下选区是改写目标，不再重复作为上下文 */
 const showSelectionChip = computed(() => hasSelection.value && agent.scope !== 'selection')
-const contextTitle = computed(() => documents.activeTab?.snapshot.title ?? '工作区')
+const contextTitle = computed(() => documents.activeTab?.snapshot.title ?? '未打开文稿')
 const hasTask = computed(() => agent.task.status !== 'idle')
 const running = computed(() => agent.task.status === 'running' || agent.task.status === 'waiting_input')
 const providerReady = computed(() => Boolean(agent.selectedProvider))
@@ -169,7 +169,7 @@ const providerReady = computed(() => Boolean(agent.selectedProvider))
 const scopeOptions = computed<Array<PickerOption<AgentTaskScope | 'auto'>>>(() => [
   {
     value: 'auto',
-    label: automaticScope.value === 'workspace' ? '工作区（自动）' : '仅此文档（自动）',
+    label: automaticScope.value === 'tabs' ? '标签栏中的全部文件（自动）' : '仅此文档（自动）',
     description: '按当前任务自动选择上下文范围',
     icon: 'wand'
   },
@@ -188,12 +188,14 @@ const scopeOptions = computed<Array<PickerOption<AgentTaskScope | 'auto'>>>(() =
     disabledHint: '当前没有选中文字'
   },
   {
-    value: 'workspace',
-    label: '工作区',
-    description: workspace.info ? '检索当前工作目录中的文稿' : '需要先打开一个工作目录',
-    icon: 'folder',
-    disabled: !workspace.info,
-    disabledHint: '尚未打开工作目录'
+    value: 'tabs',
+    label: '标签栏中的全部文件',
+    description: documents.tabs.length
+      ? `读取并修改标签栏中已打开的 ${documents.tabs.length} 个文稿`
+      : '需要先在标签栏打开文稿',
+    icon: 'layers',
+    disabled: documents.tabs.length === 0,
+    disabledHint: '标签栏中还没有文稿'
   }
 ])
 
@@ -573,7 +575,7 @@ watch(() => agent.history[0]?.task.taskId, async () => {
         <div v-if="hasTask" class="task-panel">
           <div class="task-head">
             <span class="green-dot" />
-            <span>{{ agent.task.documentTitle || '工作区' }}</span>
+            <span>{{ agent.task.documentTitle || '未打开文稿' }}</span>
             <span class="time">{{ agent.task.phaseLabel || '处理中' }}</span>
             <template v-if="agent.task.taskId && !running &&
               agent.history.some((entry) => entry.task.taskId === agent.task.taskId)">

@@ -31,7 +31,7 @@ describe('resolveArticleTypography', () => {
     expect(resolveArticleTypography({ ...base, docThemeId: 'minimal', maxWidth: 560 }).width).toBe(560)
   })
 
-  it('导入或未知主题回落到默认样式，仍使用用户的字体选择', () => {
+  it('未知或已移除主题回落到默认样式，仍使用用户的字体选择', () => {
     expect(docThemeStyle('theme_abc')).toBe('default')
     expect(docThemePreset('theme_abc').fontFamily).toBeNull()
     const article = resolveArticleTypography({ ...base, docThemeId: 'theme_abc', fontFamily: 'kaiti' })

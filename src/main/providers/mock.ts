@@ -91,21 +91,10 @@ export class MockAdapter implements ProviderAdapter {
     const rounds = assistantRounds(request.messages)
     const hasImage = request.messages.some((message) => message.role === 'user' && message.images?.length)
     const wantsTable = /表格|table/i.test(prompt)
-    const wantsCreate = /新建|创建|起草/.test(prompt)
     const wantsAnswerOnly =
       /摘要|总结|解释|说明|为什么|分析|问/.test(prompt) && !/插入|添加|写入|修改/.test(prompt)
 
     if (rounds === 0) {
-      if (wantsCreate) {
-        const result = findToolResult(request.messages, 'list_workspace_files')
-        void result
-        yield {
-          type: 'tool_call',
-          call: { callId: 'call_mock_list', name: 'list_workspace_files', argumentsJson: '{"limit":20}' }
-        }
-        yield { type: 'completed', finishReason: 'tool_calls' }
-        return
-      }
       yield {
         type: 'tool_call',
         call: { callId: 'call_mock_active', name: 'get_active_document', argumentsJson: '{}' }
@@ -115,43 +104,12 @@ export class MockAdapter implements ProviderAdapter {
     }
 
     const active = findToolResult(request.messages, 'get_active_document')
-    const files = findToolResult(request.messages, 'list_workspace_files')
     const documentId = typeof active?.documentId === 'string' ? active.documentId : null
     const revision = typeof active?.revision === 'number' ? active.revision : 0
     const contentHash = typeof active?.contentHash === 'string' ? active.contentHash : ''
     const outline = Array.isArray(active?.outline) ? (active.outline as Array<Record<string, unknown>>) : []
-    const workspaceId = typeof files?.workspaceId === 'string' ? files.workspaceId : null
 
     if (rounds === 1) {
-      if (wantsCreate && workspaceId) {
-        const requestedName = /(?:^|[\s`"'“”])([^\s`"'“”]+\.md)(?=$|[\s`"'“”])/i.exec(prompt)?.[1]
-        const fileName = requestedName ?? `新建文稿-${new Date().toISOString().slice(0, 10)}.md`
-        const content = /空文件|空白文[件档稿]/.test(prompt)
-          ? ''
-          : `# ${fileName.replace(/\.md$/, '')}\n\n这是由文档助手创建的草稿，可直接继续编辑。\n`
-        yield {
-          type: 'tool_call',
-          call: {
-            callId: 'call_mock_create',
-            name: 'propose_changes',
-            argumentsJson: JSON.stringify({
-              summary: `在工作区根目录新建 ${fileName}`,
-              operations: [
-                {
-                  kind: 'create_document',
-                  workspaceId,
-                  relativePath: fileName,
-                  content,
-                  ifExists: 'fail'
-                }
-              ]
-            })
-          }
-        }
-        yield { type: 'completed', finishReason: 'tool_calls' }
-        return
-      }
-
       if (wantsAnswerOnly || !documentId) {
         const title = typeof active?.title === 'string' ? active.title : '当前文档'
         const headings = outline

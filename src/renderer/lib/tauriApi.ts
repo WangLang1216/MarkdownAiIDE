@@ -226,10 +226,7 @@ export function createTauriApi(): DesktopAPI {
     },
     themes: {
       list: () => call('themes_list'),
-      import: () => call('themes_import'),
-      activate: (themeId) => call('themes_activate', { themeId }),
-      remove: (themeId) => call('themes_remove', { themeId }),
-      css: (themeId) => call('themes_css', { themeId })
+      activate: (themeId) => call('themes_activate', { themeId })
     },
     exports: {
       saveHtml: (html, suggestedName) => call('exports_save_html', { html, suggestedName }),

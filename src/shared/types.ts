@@ -617,7 +617,7 @@ export interface TaskSnapshot {
   error: { code: ErrorCode; message: string; retryable: boolean } | null
 }
 
-export type AgentTaskScope = 'selection' | 'document' | 'workspace'
+export type AgentTaskScope = 'selection' | 'document' | 'tabs'
 
 /** 声明新任务的提示、编辑范围、模式及所选模型和参考材料。 */
 export interface StartTaskInput {
@@ -1193,40 +1193,14 @@ export interface PredictionResult {
 /* 主题与导出                                                          */
 /* ------------------------------------------------------------------ */
 
-/** 记录导入 CSS 的覆盖项、资源处理结果与不兼容提示。 */
-export interface ThemeCompatibilityReport {
-  /** 处理后用于兼容报告的 CSS 规则数。 */
-  ruleCount: number
-  /** A 级：正文、标题、列表、表格、引用、代码、图片、任务列表 */
-  aLevelCovered: string[]
-  /** B 级：公式、图表、目录、脚注 */
-  bLevelCovered: string[]
-  /** 未覆盖的 A 级文稿元素列表。 */
-  missingALevel: string[]
-  /** 主题处理时拦截的远程资源数。 */
-  remoteAssetsBlocked: number
-  /** 主题处理时成功导入的本地资源数。 */
-  importedAssets: number
-  /** 流程已收集的非阻断问题说明。 */
-  warnings: string[]
-}
-
-/** 保存内置或导入主题的展示信息及隔离作用域。 */
+/** 保存内置文稿主题的展示信息。 */
 export interface DocThemeInfo {
   /** 用于查询和切换文稿主题的标识。 */
   themeId: string
   /** 用于界面或列表显示的名称。 */
   name: string
-  /** 用于分派该记录的类别标记。 */
-  kind: 'builtin' | 'imported'
-  /** 内置主题对应的文稿字体族；导入主题不使用该字段。 */
+  /** 主题对应的文稿字体族。 */
   builtinFont: DocFontFamily | null
-  /** 将导入样式限定在文稿容器内的作用域标识。 */
-  cssScopeId: string | null
-  /** 导入主题的兼容报告；内置主题可不提供。 */
-  report: ThemeCompatibilityReport | null
-  /** 记录创建时间的 Unix 毫秒时间戳。 */
-  createdAt: number
 }
 
 /** 报告 Pandoc 的可用性、检测到的版本和可执行文件信息。 */

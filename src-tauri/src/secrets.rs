@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 
-const SERVICE_NAME: &str = "cn.moye.markdownide";
+const SERVICE_NAME: &str = "cn.xiaopengyou.markdownide";
+/// 旧标识期间写入系统凭据库的服务名：读取时回退并顺手迁移。
+const LEGACY_SERVICE_NAME: &str = "cn.moye.markdownide";
 
 /// 管理模型与联网检索凭据。
 pub struct SecretService {
@@ -41,6 +43,10 @@ impl SecretService {
         keyring::Entry::new(SERVICE_NAME, key).ok()
     }
 
+    fn legacy_keyring_entry(&self, key: &str) -> Option<keyring::Entry> {
+        keyring::Entry::new(LEGACY_SERVICE_NAME, key).ok()
+    }
+
     pub fn set(&self, key: &str, secret: &str) -> AppResult<()> {
         {
             let mut cache = self.cache.lock().unwrap();
@@ -60,6 +66,17 @@ impl SecretService {
                 return Some(password);
             }
         }
+        // 旧标识写入的凭据：读到后迁移到新服务名，迁移成功再删除旧条目
+        if let Some(entry) = self.legacy_keyring_entry(key) {
+            if let Ok(password) = entry.get_password() {
+                if let Some(next) = self.keyring_entry(key) {
+                    if next.set_password(&password).is_ok() {
+                        let _ = entry.delete_credential();
+                    }
+                }
+                return Some(password);
+            }
+        }
         self.cache.lock().unwrap().get(key).cloned()
     }
 
@@ -72,6 +89,9 @@ impl SecretService {
     pub fn delete(&self, key: &str) -> AppResult<()> {
         self.cache.lock().unwrap().remove(key);
         if let Some(entry) = self.keyring_entry(key) {
+            let _ = entry.delete_credential();
+        }
+        if let Some(entry) = self.legacy_keyring_entry(key) {
             let _ = entry.delete_credential();
         }
         self.persist_fallback()

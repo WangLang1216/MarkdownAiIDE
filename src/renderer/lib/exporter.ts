@@ -75,7 +75,6 @@ async function currentHtml(
   const tab = documents.activeTab
   if (!tab) return null
   await documents.flush(tab.snapshot.documentId)
-  const theme = settings.activeTheme
   const html = await buildExportHtml({
     title: baseName(tab.snapshot.title),
     markdown: tab.snapshot.text,
@@ -83,8 +82,6 @@ async function currentHtml(
     loadRemoteImages: settings.settings.editor.loadRemoteImages,
     includeTheme: settings.settings.export.includeTheme,
     typography: settings.settings.typography,
-    themeCss: settings.themeCss,
-    themeScope: theme.kind === 'imported' ? theme.cssScopeId : null,
     dark: false,
     styled,
     inlineImages: (urls) => window.api.documents.inlineImages(tab.snapshot.documentId, urls)

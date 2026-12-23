@@ -40,7 +40,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="modal-footer">
         <span class="note">按 Esc 取消</span>
         <div class="actions">
-          <button class="ghostbtn" @click="cancel">取消</button>
+          <button class="ghostbtn" @click="cancel">{{ ui.confirmState.cancelText }}</button>
           <button class="darkbtn" :class="{ danger: ui.confirmState.danger }" @click="confirm">
             {{ ui.confirmState.confirmText }}
           </button>

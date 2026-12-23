@@ -197,14 +197,14 @@ describe('变更引擎', () => {
 })
 
 describe('AI 修改审批', () => {
-  it('自动范围按权限启用工作区，同时尊重用户明确选择的范围', () => {
-    expect(resolveAgentScope('auto', 'ask', true)).toBe('document')
-    expect(resolveAgentScope('auto', 'assisted', true)).toBe('workspace')
-    expect(resolveAgentScope('auto', 'full_access', true)).toBe('workspace')
-    expect(resolveAgentScope('auto', 'full_access', false)).toBe('document')
-    expect(resolveAgentScope('document', 'full_access', true)).toBe('document')
-    expect(resolveAgentScope('selection', 'assisted', true)).toBe('selection')
-    expect(resolveAgentScope('workspace', 'ask', true)).toBe('workspace')
+  it('自动范围在多标签且非请求批准时启用标签栏全部文件，同时尊重用户明确选择的范围', () => {
+    expect(resolveAgentScope('auto', 'ask', 2)).toBe('document')
+    expect(resolveAgentScope('auto', 'assisted', 2)).toBe('tabs')
+    expect(resolveAgentScope('auto', 'full_access', 2)).toBe('tabs')
+    expect(resolveAgentScope('auto', 'full_access', 1)).toBe('document')
+    expect(resolveAgentScope('document', 'full_access', 2)).toBe('document')
+    expect(resolveAgentScope('selection', 'assisted', 2)).toBe('selection')
+    expect(resolveAgentScope('tabs', 'ask', 2)).toBe('tabs')
   })
 
   const file: ReviewFile = {

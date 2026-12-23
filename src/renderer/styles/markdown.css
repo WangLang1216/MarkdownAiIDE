@@ -4,6 +4,7 @@
   padding: 26px 35px 80px;
   margin: 0 auto;
   font: var(--article-size) / var(--article-line) var(--article-font);
+  letter-spacing: var(--article-tracking);
   /* Georgia 一类字体默认用旧式数字：3/4/5/7/9 会落到基线以下、1/2/0 只有 x 高度，
      看起来像“小数点后的数字变小了”。统一改用等高数字，版本号才和正文一样齐。 */
   font-variant-numeric: lining-nums;
@@ -219,6 +220,7 @@
   padding: 2px 5px;
   border-radius: 4px;
   font: 0.88em/1.6 var(--mono-font);
+  letter-spacing: 0;
   color: color-mix(in srgb, var(--accent) 70%, var(--text));
 }
 
@@ -235,6 +237,7 @@
   background: none;
   padding: 0;
   font: 12px/1.75 var(--mono-font);
+  letter-spacing: 0;
   color: var(--text);
   white-space: pre;
 }
@@ -292,6 +295,11 @@
   margin: 18px 0;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+.markdown-body .katex,
+.markdown-body .mermaid-block {
+  letter-spacing: 0;
 }
 
 .markdown-body sup.footnote-ref {
@@ -368,6 +376,7 @@
   max-width: var(--article-width);
   margin: 0 auto;
   padding: 0;
+  letter-spacing: var(--article-tracking);
   caret-color: var(--accent);
 }
 
@@ -462,6 +471,7 @@
 
 .editor-pane.source-mode .cm-content {
   max-width: none;
+  letter-spacing: 0;
 }
 
 /* 实时渲染装饰 */
@@ -521,6 +531,7 @@
   z-index: -10;
   font-family: var(--mono-font);
   font-size: 0.9em;
+  letter-spacing: 0;
   background: var(--code);
   border-radius: 4px;
   padding: 1px 2px;
@@ -630,10 +641,22 @@
   --cm-line-bg: var(--code);
   font-family: var(--mono-font);
   font-size: 12px;
+  letter-spacing: 0;
   line-height: 1.75;
   padding-left: 12px !important;
   padding-right: 12px;
   color: color-mix(in srgb, var(--text) 92%, var(--muted));
+}
+
+/* 代码表格、公式与目录卡片沿用自身字体的紧凑字距，不套正文放宽的字间距 */
+.cm-md-table-source,
+.cm-md-frontmatter,
+.cm-widget-code,
+.cm-widget-table,
+.cm-widget-math,
+.cm-widget-mermaid,
+.cm-widget-toc {
+  letter-spacing: 0;
 }
 
 .cm-md-code-first {
@@ -1332,20 +1355,6 @@
 
 :root[data-theme='dark'] .hljs-bullet {
   color: #f2cc60;
-}
-
-/* 导入主题作用域容器 */
-[data-doc-theme] {
-  --md-theme-scope: 1;
-}
-
-.theme-preview-frame {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 14px;
-  max-height: 220px;
-  overflow: auto;
-  background: var(--page);
 }
 
 /* 深色模式下完整的高亮配色，保证代码块可读 */

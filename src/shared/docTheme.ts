@@ -35,7 +35,7 @@ const PRESETS: Record<BuiltinDocStyle, DocThemePreset> = {
   minimal: { style: 'minimal', fontFamily: null, maxWidth: 640 }
 }
 
-/** 把任意主题标识收敛到三个内置样式；导入主题按默认样式处理。 */
+/** 把任意主题标识收敛到三个内置样式；未知主题按默认样式处理。 */
 export function docThemeStyle(themeId: string): BuiltinDocStyle {
   return themeId === 'serif' || themeId === 'minimal' ? themeId : 'default'
 }

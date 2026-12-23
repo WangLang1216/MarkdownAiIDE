@@ -26,13 +26,15 @@
   --mono-font: 'Cascadia Mono', Consolas, 'Microsoft YaHei', monospace;
   --article-font: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
   --article-size: 14px;
-  --article-line: 2.05;
+  --article-line: 2.2;
+  /* 正文略放宽字间距，避免中文小字号挤成一片 */
+  --article-tracking: 0.04em;
   --article-width: 740px;
 
   --radius-sm: 5px;
   --radius-md: 8px;
   --radius-lg: 17px;
-  --topbar-height: 52px;
+  --topbar-height: 44px;
   --toolbar-height: 51px;
 }
 

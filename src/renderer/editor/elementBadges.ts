@@ -11,7 +11,6 @@ const BASIC_GLYPHS: Record<string, string> = {
   h2: 'H2',
   h3: 'H3',
   paragraph: '¶',
-  ordered: '1.',
   tasks: '☑',
   code: '{}',
   table: '▦',
@@ -24,6 +23,7 @@ const BASIC_GLYPHS: Record<string, string> = {
 const ELEMENT_ICONS: Record<string, string> = {
   quote: 'quote',
   list: 'list',
+  ordered: 'ordered-list',
   tasks: 'tasks',
   code: 'code',
   table: 'table',

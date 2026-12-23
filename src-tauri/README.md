@@ -37,7 +37,7 @@ src-tauri/
     ├── references.rs          参考材料：多格式解析、片段定位、上下文预算与 [S1] 脚注编译
     ├── attachments.rs         任务图片附件缓存
     ├── styles.rs              写作风格预设（含摘要与提示描述）
-    ├── themes.rs              内置/导入主题：CSS 隔离、资源内联与兼容性报告
+    ├── themes.rs              内置文稿主题：列表与切换
     ├── fileicon.rs            资源管理器 .md 图标切换（当前用户级 ProgID）
     ├── watcher.rs             工作区文件监听（notify）与文稿外部变更检查
     ├── updater.rs             GitHub Releases 自动更新：检查、下载进度与启动安装
@@ -46,7 +46,7 @@ src-tauri/
         ├── app.rs             窗口、剪贴板（含图片）、文件图标、更新、桥接响应
         ├── documents.rs       文稿命令
         ├── workspace.rs       工作区命令
-        ├── settings.rs        设置 / Provider / 联网 / 风格 / 主题导入
+        ├── settings.rs        设置 / Provider / 联网 / 风格 / 主题
         ├── ai.rs              Agent / 变更 / 附件 / 参考 / 续写
         └── exports.rs         导出命令
 ```
@@ -60,7 +60,7 @@ src-tauri/
 
 ## 命令与事件
 
-- 命令名在 `src-tauri/src/commands/` 中按领域前缀注册（如 `documents_save`、`workspace_tree`），参数与返回值保持 `src/shared/types.ts` 的 camelCase 形状；前端 `tauriApi.ts` 的 109 个调用命令与 Rust 注册表完全一致。
+- 命令名在 `src-tauri/src/commands/` 中按领域前缀注册（如 `documents_save`、`workspace_tree`），参数与返回值保持 `src/shared/types.ts` 的 camelCase 形状；前端 `tauriApi.ts` 的调用命令与 Rust 注册表完全一致。
 - 事件名统一使用 `moye://...`：`moye://agent-event`、`moye://workspace-changed`、`moye://document-changed`、`moye://document-conflict`、`moye://document-opened`、`moye://settings-changed`、`moye://toast`、`moye://close-requested`、`moye://update-changed`、`moye://editor-request`。
 - 编辑器桥协议不变：Rust 广播带 `requestId` 的请求（`sync` / `apply` / `reveal`），前端完成 CodeMirror 事务后通过 `bridge_respond` 回传。
 
@@ -85,7 +85,7 @@ src-tauri/
 | 附件缓存、参考材料多格式解析 | 已实现 | Markdown/文本/CSV/JSON/HTML、PDF、DOCX、PPTX、XLSX、ODT/ODS/ODP、网页 |
 | 联网搜索/抓取与浏览器渲染 | 已实现 | Tavily / 博查 / SearXNG / 元宝；正文抓取带公网地址与体积限制；无头 Edge/Chrome 渲染兜底 |
 | 写作风格预设 | 已实现 | 选择后进入 Agent 与续写系统提示 |
-| 主题导入与隔离 | 已实现 | 选择 Typora CSS，内联本地资源（远程阻断）、选择器隔离与兼容性报告 |
+| 内置文稿主题 | 已实现 | 提供三款内置排版主题并持久化当前选择 |
 | 图片剪贴板 | 已实现 | data URL 或本地文件解码后写入系统剪贴板 |
 | 资源管理器 .md 图标切换 | 已实现（当前用户级） | 写入 HKCU 下 ProgID 的 DefaultIcon 并通知外壳刷新；不修改系统级关联 |
 | 自动更新 | 已实现 | GitHub Releases 检查、资产下载进度、启动安装；发布资产需包含 Tauri 安装包 |

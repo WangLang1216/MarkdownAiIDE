@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * 外观与设置：应用主题、文稿主题（含 Typora 导入）、排版、编辑、预测与导出。
+ * 外观与设置：应用主题、文稿主题、排版、编辑、预测与导出。
  */
 import { computed, ref } from 'vue'
-import type { ThemeCompatibilityReport, ThemeMode } from '@shared/types'
+import type { ThemeMode } from '@shared/types'
 import { MD_FILE_ICONS } from '@shared/fileIcon'
 import { docThemePreset } from '@shared/docTheme'
 import pageMarkdownIcon from '../../../resources/md-icons/page-markdown.svg'
@@ -18,9 +18,6 @@ import PickerSelect from '../components/PickerSelect.vue'
 
 const settings = useSettingsStore()
 const ui = useUiStore()
-const importReport = ref<ThemeCompatibilityReport | null>(null)
-const importedThemeId = ref<string | null>(null)
-const importing = ref(false)
 
 /** 文稿图标预览：直接复用生成 .ico 的那份 SVG，避免界面和资源管理器显示两套图 */
 const fileIconPreview: Record<string, string> = {
@@ -105,33 +102,6 @@ async function chooseFileIcon(id: string): Promise<void> {
 
 async function chooseTheme(themeId: string): Promise<void> {
   await settings.activateTheme(themeId)
-}
-
-async function importTheme(): Promise<void> {
-  importing.value = true
-  try {
-    const result = await settings.importTheme()
-    if (!result) return
-    importReport.value = result.report as ThemeCompatibilityReport
-    importedThemeId.value = result.theme.themeId
-    ui.toast(`已导入主题《${result.theme.name}》，可先预览再启用`, 'success', 3600)
-  } catch (error) {
-    ui.toast((error as Error).message || '导入主题失败', 'error')
-  } finally {
-    importing.value = false
-  }
-}
-
-async function removeTheme(themeId: string): Promise<void> {
-  const confirmed = await ui.askConfirm({
-    title: '移除主题',
-    message: '将删除该主题及其导入的资源副本，不影响你的原始 CSS 文件。',
-    confirmText: '移除',
-    danger: true
-  })
-  if (!confirmed) return
-  await settings.removeTheme(themeId)
-  importReport.value = null
 }
 
 async function patchTypography(patch: Partial<typeof typography.value>): Promise<void> {
@@ -243,56 +213,12 @@ async function resetDemoWorkspaceDir(): Promise<void> {
           class="doc-theme"
           :class="{ active: typography.docThemeId === theme.themeId }"
           @click="chooseTheme(theme.themeId)"
-          @contextmenu.prevent="theme.kind === 'imported' ? removeTheme(theme.themeId) : undefined"
         >
-          <span class="theme-sample" :class="theme.builtinFont ?? 'imported'"> Aa<span>自然成文</span> </span>
+          <span class="theme-sample" :class="theme.builtinFont"> Aa<span>自然成文</span> </span>
           <span>
             {{ theme.name }}
-            <span class="tag">{{ theme.kind === 'builtin' ? '内置' : '导入' }}</span>
+            <span class="tag">内置</span>
           </span>
-          <span
-            v-if="theme.kind === 'imported'"
-            class="theme-remove"
-            role="button"
-            tabindex="0"
-            title="移除主题"
-            @click.stop="removeTheme(theme.themeId)"
-            @keydown.enter.stop="removeTheme(theme.themeId)"
-          >
-            ×
-          </span>
-        </button>
-      </div>
-
-      <button class="import-theme" :disabled="importing" @click="importTheme">
-        <Icon name="download" :size="16" />
-        <span>
-          <b>{{ importing ? '正在解析主题…' : '导入 Typora 主题' }}</b>
-          <small>选择 .css 文件，自动复制本地资源并生成兼容报告</small>
-        </span>
-        <Icon name="right" :size="13" />
-      </button>
-
-      <div v-if="importReport" class="theme-report">
-        <div class="report-head">
-          <b>兼容报告</b>
-          <span>{{ importReport.ruleCount }} 条规则 · 资源 {{ importReport.importedAssets }} 个</span>
-        </div>
-        <p>
-          A 级已覆盖：{{ importReport.aLevelCovered.join('、') || '无' }}
-          <template v-if="importReport.missingALevel.length"
-            >；缺少：{{ importReport.missingALevel.join('、') }}</template
-          >
-        </p>
-        <p v-if="importReport.bLevelCovered.length">
-          B 级已覆盖：{{ importReport.bLevelCovered.join('、') }}
-        </p>
-        <p v-if="importReport.remoteAssetsBlocked">
-          已阻止 {{ importReport.remoteAssetsBlocked }} 个远程资源。
-        </p>
-        <p v-for="warning in importReport.warnings.slice(0, 4)" :key="warning" class="warn">{{ warning }}</p>
-        <button v-if="importedThemeId" class="ghostbtn preview-theme" @click="chooseTheme(importedThemeId!)">
-          预览此主题
         </button>
       </div>
 
@@ -325,9 +251,9 @@ async function resetDemoWorkspaceDir(): Promise<void> {
           <div class="segmented">
             <button
               v-for="preset in [
-                { label: '紧凑', value: 1.7 },
-                { label: '默认', value: 2.05 },
-                { label: '宽松', value: 2.35 }
+                { label: '紧凑', value: 1.8 },
+                { label: '默认', value: 2.2 },
+                { label: '宽松', value: 2.5 }
               ]"
               :key="preset.value"
               :class="{ active: typography.lineHeight === preset.value }"
@@ -340,7 +266,7 @@ async function resetDemoWorkspaceDir(): Promise<void> {
           <input
             type="range"
             min="1.4"
-            max="2.4"
+            max="2.6"
             step="0.05"
             :value="typography.lineHeight"
             @input="patchTypography({ lineHeight: Number(($event.target as HTMLInputElement).value) })"
@@ -803,12 +729,6 @@ async function resetDemoWorkspaceDir(): Promise<void> {
   color: #6d7785;
 }
 
-.theme-sample.imported {
-  background: var(--side);
-  color: var(--text);
-  font-family: var(--article-font);
-}
-
 .doc-theme {
   position: relative;
   border: 1px solid var(--line);
@@ -822,103 +742,12 @@ async function resetDemoWorkspaceDir(): Promise<void> {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 
-.theme-remove {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--card) 80%, transparent);
-  opacity: 0;
-}
-
-.doc-theme:hover .theme-remove {
-  opacity: 1;
-}
-
-.doc-theme .theme-remove:hover {
-  color: #9a4a38;
-  background: var(--hover);
-}
-
 .doc-theme > span:nth-child(2) {
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-size: 10px;
   padding: 9px 4px 3px;
-}
-
-.import-theme {
-  display: flex;
-  width: 100%;
-  border: 1px dashed color-mix(in srgb, var(--accent) 30%, var(--line));
-  border-radius: 9px;
-  padding: 14px 16px;
-  margin-top: 16px;
-  gap: 12px;
-  align-items: center;
-  text-align: left;
-  color: var(--soft);
-}
-
-.import-theme > span:nth-child(2) {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  flex: 1;
-}
-
-.import-theme b {
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.import-theme small {
-  font-size: 10px;
-  color: var(--muted);
-}
-
-.theme-report {
-  margin-top: 14px;
-  border: 1px solid var(--line);
-  background: var(--side);
-  border-radius: 8px;
-  padding: 12px 14px;
-  font-size: 10px;
-  color: var(--soft);
-  line-height: 1.8;
-}
-
-.report-head {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.report-head b {
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.theme-report p {
-  margin: 2px 0;
-}
-
-.theme-report .warn {
-  color: #9a6a3f;
-}
-
-.theme-report .preview-theme {
-  margin-top: 8px;
-  font-size: 10px;
-  padding: 5px 10px;
 }
 
 .setting-grid {

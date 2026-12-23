@@ -61,8 +61,6 @@ export interface EditorOptions {
   typewriter: boolean
   /** 决定编辑输入是否启用拼写检查。 */
   spellcheck: boolean
-  /** 限制主题 CSS 生效的文稿容器标识。 */
-  themeScope: string | null
   /** 锁定页面时只读，且实时渲染不再因点击回到源码。 */
   locked: boolean
 }
@@ -212,11 +210,9 @@ export class EditorController implements EditorFacade {
   private lineNumbersVisible: boolean
   private typewriter: boolean
   private spellcheck: boolean
-  private themeScope: string | null
   private locked: boolean
   private readonly modeCompartment = new Compartment()
   private readonly selectionCompartment = new Compartment()
-  private readonly attrCompartment = new Compartment()
   private readonly typewriterCompartment = new Compartment()
   private readonly editableCompartment = new Compartment()
   private readonly callbacks: EditorCallbacks
@@ -225,6 +221,15 @@ export class EditorController implements EditorFacade {
   private selectionObserver: ((event: Event) => void) | null = null
   private suppressChange = false
   private outlineTimer = 0
+  /** 滚动容器尺寸变化时按帧合并一次重测，保证选区和光标跟随重排后的文字 */
+  private resizeObserver: ResizeObserver | null = null
+  private layoutFrame = 0
+  private pendingLayoutRefresh = false
+  private readonly onCompositionEnd = (): void => {
+    if (!this.pendingLayoutRefresh) return
+    this.pendingLayoutRefresh = false
+    this.refreshLayout()
+  }
   /** 每个文稿离开时的光标与滚动位置，切回标签时据此恢复 */
   private readonly viewStates = new Map<string, { anchor: number; head: number; scrollTop: number }>()
 
@@ -238,7 +243,6 @@ export class EditorController implements EditorFacade {
     this.lineNumbersVisible = options.lineNumbers
     this.typewriter = options.typewriter
     this.spellcheck = options.spellcheck
-    this.themeScope = options.themeScope
     this.locked = options.locked
     this.view = new EditorView({
       state: EditorState.create({ doc: '', extensions: this.buildExtensions(this.spellcheck) }),
@@ -246,8 +250,38 @@ export class EditorController implements EditorFacade {
     })
     this.scrollListener = () => this.callbacks.onScroll(this.getScrollRatio())
     this.view.scrollDOM.addEventListener('scroll', this.scrollListener, { passive: true })
+    this.view.contentDOM.addEventListener('compositionend', this.onCompositionEnd)
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.scheduleMeasure())
+      this.resizeObserver.observe(this.view.scrollDOM)
+    }
     // 若创建时就处于锁定态（例如恢复会话），同样让出原生选区
     if (this.locked) this.detachSelectionObserver()
+  }
+
+  /** 按帧合并滚动容器尺寸变化后的重测请求 */
+  private scheduleMeasure(): void {
+    if (this.layoutFrame) return
+    this.layoutFrame = window.requestAnimationFrame(() => {
+      this.layoutFrame = 0
+      this.view.requestMeasure()
+    })
+  }
+
+  /**
+   * 正文宽度、字号、行距等只改 CSS、不改变滚动容器尺寸，CodeMirror 不会自动重测。
+   * 主动标记内容需要重测并请求测量，选区与光标才会跟着重排后的文字走。
+   */
+  refreshLayout(): void {
+    if (this.view.composing) {
+      this.pendingLayoutRefresh = true
+      return
+    }
+    const viewState = (
+      this.view as unknown as { viewState?: { mustMeasureContent?: boolean | 'refresh' } }
+    ).viewState
+    if (viewState) viewState.mustMeasureContent = 'refresh'
+    this.view.requestMeasure()
   }
 
   private buildExtensions(spellcheck: boolean): Extension[] {
@@ -278,13 +312,10 @@ export class EditorController implements EditorFacade {
       ghostKeymap,
       placeholder('从这里开始书写，或让 AI 帮你整理想法…'),
       editorTheme,
-      this.attrCompartment.of(
-        EditorView.contentAttributes.of({
-          spellcheck: spellcheck ? 'true' : 'false',
-          'aria-label': 'Markdown 编辑区',
-          ...(this.themeScope ? { 'data-doc-theme': this.themeScope } : {})
-        })
-      ),
+      EditorView.contentAttributes.of({
+        spellcheck: spellcheck ? 'true' : 'false',
+        'aria-label': 'Markdown 编辑区'
+      }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !this.suppressChange) {
           this.callbacks.onTextChange(update.state.doc.toString())
@@ -930,22 +961,6 @@ export class EditorController implements EditorFacade {
     this.refreshLive()
   }
 
-  /** 更新编辑器输入相关的 DOM 属性。 */
-  setTextAttributes(scope: string | null): void {
-    if (this.themeScope === scope) return
-    this.themeScope = scope
-    this.view.dispatch({
-      effects: this.attrCompartment.reconfigure(
-        EditorView.contentAttributes.of({
-          spellcheck: 'false',
-          'aria-label': 'Markdown 编辑区',
-          ...(scope ? { 'data-doc-theme': scope } : {})
-        })
-      )
-    })
-    this.refreshLive()
-  }
-
   /** 控制编辑器行号栏是否可见。 */
   setLineNumbers(visible: boolean): void {
     if (this.lineNumbersVisible === visible) return
@@ -1014,7 +1029,12 @@ export class EditorController implements EditorFacade {
   /** 销毁 CodeMirror 视图并释放其监听和资源。 */
   destroy(): void {
     window.clearTimeout(this.outlineTimer)
+    if (this.layoutFrame) window.cancelAnimationFrame(this.layoutFrame)
+    this.layoutFrame = 0
+    this.resizeObserver?.disconnect()
+    this.resizeObserver = null
     this.view.scrollDOM.removeEventListener('scroll', this.scrollListener)
+    this.view.contentDOM.removeEventListener('compositionend', this.onCompositionEnd)
     this.view.destroy()
   }
 }

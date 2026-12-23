@@ -26,8 +26,6 @@ export interface AppPaths {
   recoveryDir: string
   /** 主进程本地日志目录。 */
   logsDir: string
-  /** 导入主题及其样式、资源的目录。 */
-  themesDir: string
   /** 附件缓存和相关索引的目录。 */
   attachmentsDir: string
   /** 参考材料索引与解析产物的目录。 */
@@ -56,7 +54,6 @@ export function appPaths(): AppPaths {
     changesDir: join(userData, 'changes'),
     recoveryDir: join(userData, 'recovery'),
     logsDir: join(userData, 'logs'),
-    themesDir: join(userData, 'themes'),
     attachmentsDir: join(userData, 'attachments'),
     referencesDir: join(userData, 'references'),
     predictionsDir: join(userData, 'predictions'),
@@ -113,7 +110,6 @@ export function ensureAppDirectories(): void {
     paths.changesDir,
     paths.recoveryDir,
     paths.logsDir,
-    paths.themesDir,
     paths.attachmentsDir,
     paths.referencesDir,
     paths.predictionsDir,

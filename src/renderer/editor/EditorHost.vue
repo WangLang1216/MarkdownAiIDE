@@ -13,6 +13,7 @@ import SelectionMenu from './SelectionMenu.vue'
 import EmojiPicker from './EmojiPicker.vue'
 import { editorApi } from '../lib/editorApi'
 import { imageFileToDataUrl, insertImageElement, copyImageToClipboard } from '../lib/actions'
+import { resolveArticleTypography } from '@shared/docTheme'
 
 type ContextAction =
   | 'mark'
@@ -88,11 +89,6 @@ const AUTO_PREDICT_MIN_CHARS = 4
 
 const activeSnapshot = computed(() => documents.activeTab?.snapshot ?? null)
 const isEmpty = computed(() => !documents.activeId || !activeSnapshot.value)
-
-function themeScope(): string | null {
-  const theme = settings.activeTheme
-  return theme.kind === 'imported' ? (theme.cssScopeId ?? null) : null
-}
 
 /** 文档切换时载入新状态；同一文档的外部更新只替换文本 */
 /** 将活动标签及当前视图设置同步到 CodeMirror。 */
@@ -487,7 +483,6 @@ onMounted(() => {
       lineNumbers: settings.settings.editor.showLineNumbers,
       typewriter: settings.settings.editor.typewriter,
       spellcheck: false,
-      themeScope: themeScope(),
       locked: ui.locked
     },
     {
@@ -627,10 +622,16 @@ watch(
   () => settings.settings.editor.typewriter,
   (value) => controller.value?.setTypewriter(value)
 )
-watch(
-  () => settings.activeTheme.themeId,
-  () => controller.value?.setTextAttributes(themeScope())
-)
+
+/** 生效中的正文排版：字体、字号、行距与版心宽度的组合，变化时需要让编辑器重测 */
+const articleLayoutKey = computed(() => {
+  const article = resolveArticleTypography(settings.settings.typography)
+  return [article.font, article.fontSize, article.lineHeight, article.width].join('|')
+})
+
+// 宽度档位与正文排版只改 CSS，不改变滚动容器尺寸，
+// CodeMirror 不会自动重测；通知编辑器重排，选区和光标才能跟随文字
+watch([() => ui.contentWidth, articleLayoutKey], () => controller.value?.refreshLayout())
 
 function onDragOver(event: DragEvent): void {
   if (

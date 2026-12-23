@@ -23,11 +23,10 @@ const MIME: Record<string, string> = {
   '.avif': 'image/avif'
 }
 
-/** 在 Electron 就绪前注册文稿与主题资源协议的权限属性。 */
+/** 在 Electron 就绪前注册文稿资源协议的权限属性。 */
 export function registerMediaScheme(): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: 'mdres', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
-    { scheme: 'mdtheme', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+    { scheme: 'mdres', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
   ])
 }
 
@@ -39,8 +38,8 @@ export class MediaService {
     private readonly workspace: WorkspaceService
   ) {}
 
-  /** 注册 mdres 与 mdtheme 协议处理器 */
-  registerProtocols(themeDir: () => string): void {
+  /** 注册 mdres 协议处理器 */
+  registerProtocols(): void {
     protocol.handle('mdres', async (request) => {
       try {
         const url = new URL(request.url)
@@ -53,23 +52,6 @@ export class MediaService {
             'content-type': MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream',
             'cache-control': 'no-cache'
           }
-        })
-      } catch {
-        return new Response('Not found', { status: 404 })
-      }
-    })
-
-    protocol.handle('mdtheme', async (request) => {
-      try {
-        const url = new URL(request.url)
-        const themeId = url.hostname
-        if (!/^theme_[a-z0-9]+$/i.test(themeId)) return new Response('Forbidden', { status: 403 })
-        const root = themeDir()
-        const abs = resolve(root, themeId, decodeURIComponent(url.pathname.replace(/^\/+/, '')))
-        if (!isPathInside(resolve(root, themeId), abs)) return new Response('Forbidden', { status: 403 })
-        const data = await readFile(abs)
-        return new Response(data, {
-          headers: { 'content-type': MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream' }
         })
       } catch {
         return new Response('Not found', { status: 404 })

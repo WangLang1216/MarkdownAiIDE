@@ -25,10 +25,6 @@ export interface BuildHtmlOptions {
   includeTheme: boolean
   /** 当前排版设置，用于把字体、行高和版心宽度带进导出文件。 */
   typography: AppSettings['typography']
-  /** 可注入导出文档的隔离主题样式。 */
-  themeCss: string
-  /** 限制主题 CSS 生效的文稿容器标识。 */
-  themeScope: string | null
   /** 控制公式、图表或页面使用深色渲染模式。 */
   dark: boolean
   /** 决定输出是否采用应用提供的页面排版样式。 */
@@ -65,13 +61,12 @@ export async function buildExportHtml(options: BuildHtmlOptions): Promise<string
     ...options.typography,
     docThemeId: options.includeTheme ? options.typography.docThemeId : 'default'
   })
-  const scopeAttr = options.themeScope ? ` data-doc-theme="${escapeHtml(options.themeScope)}"` : ''
   const articleVars = `:root { --article-font: ${article.font}; --article-size: ${article.fontSize}px; --article-line: ${article.lineHeight}; --article-width: ${article.width}px; }`
   const baseCss = options.styled
     ? `:root { color-scheme: light; }\n${tokensCss}\n${articleVars}\n${markdownCss}\n${
         options.includeTheme ? docThemesCss : ''
-      }\n${katexCss}\n${options.includeTheme ? options.themeCss : ''}\n${printCss}`
-    : `body{margin:0;padding:32px;font:14px/1.8 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#282b2f}
+      }\n${katexCss}\n${printCss}`
+    : `body{margin:0;padding:32px;font:14px/1.8 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:0.04em;color:#282b2f}
        img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:6px}pre{overflow:auto;background:#f5f6f5;padding:12px}
        @media print{body{padding:0}}`
 
@@ -88,7 +83,7 @@ export async function buildExportHtml(options: BuildHtmlOptions): Promise<string
 <style>${baseCss}</style>
 </head>
 <body>
-<article class="markdown-body"${scopeAttr}>
+<article class="markdown-body">
 ${body}
 </article>
 </body>

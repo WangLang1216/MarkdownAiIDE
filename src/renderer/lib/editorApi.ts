@@ -89,8 +89,6 @@ export interface EditorFacade {
   acceptGhost(): boolean
   /** 检查编辑器是否处于输入法组合输入阶段。 */
   isComposing(): boolean
-  /** 更新编辑器输入相关的 DOM 属性。 */
-  setTextAttributes(themeScope: string | null): void
   /** 切换当前编辑器是否允许编辑。 */
   setEditable(editable: boolean): void
 }

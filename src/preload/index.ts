@@ -166,10 +166,7 @@ const api: DesktopAPI = {
   },
   themes: {
     list: () => invoke(IPC.themes.list),
-    import: () => invoke(IPC.themes.import),
-    activate: (themeId) => invoke(IPC.themes.activate, themeId),
-    remove: (themeId) => invoke(IPC.themes.remove, themeId),
-    css: (themeId) => invoke(IPC.themes.css, themeId)
+    activate: (themeId) => invoke(IPC.themes.activate, themeId)
   },
   exports: {
     saveHtml: (html, suggestedName) => invoke(IPC.exports.saveHtml, html, suggestedName),

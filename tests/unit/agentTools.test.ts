@@ -28,6 +28,17 @@ describe('Agent 工具清单裁剪', () => {
     expect(ask).not.toContain('propose_changes')
     expect(ask).toContain('web_search')
   })
+
+  it('只有标签栏全部文件范围才下发标签列表工具，且不再暴露工作区文件工具', () => {
+    const document = agentToolsFor({ mode: 'edit', webEnabled: false, scope: 'document' }).map((tool) => tool.name)
+    expect(document).not.toContain('list_open_tabs')
+    expect(document).not.toContain('open_workspace_file')
+    expect(document).not.toContain('list_workspace_files')
+    const tabs = agentToolsFor({ mode: 'edit', webEnabled: false, scope: 'tabs' }).map((tool) => tool.name)
+    expect(tabs).toContain('list_open_tabs')
+    expect(tabs).toContain('search_documents')
+    expect(tabs).toContain('propose_changes')
+  })
 })
 
 describe('联网设置默认值', () => {

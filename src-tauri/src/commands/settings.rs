@@ -142,34 +142,8 @@ pub async fn themes_list(state: State<'_, AppState>) -> AppResult<Value> {
     Ok(state.themes.list())
 }
 
-/// 选择 Typora 主题 CSS 并导入：返回 `{ theme, report }`，取消选择时返回 null。
-#[tauri::command]
-pub async fn themes_import(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<Value> {
-    let Some(path) = crate::commands::pick_file(
-        &app,
-        "选择 Typora 主题 CSS",
-        vec![("CSS 主题".to_string(), vec!["css".to_string()])],
-    )
-    .await
-    else {
-        return Ok(Value::Null);
-    };
-    state.themes.import_css(&path)
-}
-
 #[tauri::command]
 pub async fn themes_activate(state: State<'_, AppState>, theme_id: String) -> AppResult<Value> {
     let mut settings = state.settings.lock().unwrap();
     state.themes.activate(&theme_id, &mut settings)
-}
-
-#[tauri::command]
-pub async fn themes_remove(state: State<'_, AppState>, theme_id: String) -> AppResult<Value> {
-    let mut settings = state.settings.lock().unwrap();
-    state.themes.remove(&theme_id, &mut settings)
-}
-
-#[tauri::command]
-pub async fn themes_css(state: State<'_, AppState>, theme_id: String) -> AppResult<String> {
-    state.themes.css(&theme_id)
 }

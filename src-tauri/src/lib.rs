@@ -14,6 +14,7 @@ mod events;
 mod exports;
 mod fileicon;
 mod markdown;
+mod migration;
 mod paths;
 mod prediction;
 mod providers;
@@ -236,6 +237,8 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 必须在创建窗口之前：此时 WebView2 尚未启动，才能安全迁移旧标识的本地数据
+    migration::migrate_legacy_data();
     let launch_file = resolve_launch_file(std::env::args());
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -422,10 +425,7 @@ pub fn run() {
             commands::settings::styles_save,
             commands::settings::styles_remove,
             commands::settings::themes_list,
-            commands::settings::themes_import,
             commands::settings::themes_activate,
-            commands::settings::themes_remove,
-            commands::settings::themes_css,
             commands::ai::agent_start,
             commands::ai::agent_cancel,
             commands::ai::agent_answer,

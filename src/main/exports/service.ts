@@ -129,7 +129,7 @@ export class ExportService {
       const pageSize = input.pageSize === 'Letter' ? 'Letter' : 'A4'
       const marginMm = Number.isFinite(input.marginMm) ? Math.min(40, Math.max(5, input.marginMm)) : 18
       const paperHeight = pageSize === 'Letter' ? (landscape ? 215.9 : 279.4) : (landscape ? 210 : 297)
-      // 打印设置控制纸张与留白，导入主题仍可控制正文样式。
+      // 打印设置控制纸张与留白，正文主题样式保持生效。
       await window.webContents.insertCSS(
         '@page { size: auto !important; margin: ' + marginMm + 'mm !important; }\n' +
           ':root { --print-media-height: ' + (paperHeight - 2 * marginMm - 14) + 'mm; }'
