@@ -69,11 +69,11 @@ Rust 工程位于 `src-tauri/`。模块地图、命令/事件契约、关键流�
 
 ## 安装与启动
 
-1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-2.0.3-x64-Setup.exe`。
+1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-2.0.4-x64-Setup.exe`。
 2. 运行安装程序，按向导选择安装目录。
 3. 从开始菜单或桌面快捷方式打开「小彭友」。通过「文件」打开 Markdown 文稿或工作区，也可以将 Markdown 文件拖到标签栏，或直接双击 `.md` 文件。
 
-v2.0.3 提供未签名的 Windows x64 安装包（基于 Tauri 2 / Rust，约 10.4 MB）。发布页同时提供源码 ZIP 与 `SHA256SUMS.txt` 校验文件。
+v2.0.4 提供未签名的 Windows x64 安装包（基于 Tauri 2 / Rust，约 11.7 MB）。发布页同时提供源码 ZIP 与 `SHA256SUMS.txt` 校验文件。
 
 ### 体验写作助手
 
@@ -100,7 +100,7 @@ npm run tauri:build   # 构建 NSIS 安装包，输出到 src-tauri/target/relea
 | `npm run typecheck` | 检查 TypeScript 类型 |
 | `npm test` | 运行前端与共享逻辑 Vitest 单元测试（131 项） |
 | `cd src-tauri && cargo check` | 检查 Rust 主进程（MSVC 目标） |
-| `cd src-tauri && cargo test --lib` | 运行 Rust 纯逻辑单元测试（29 项） |
+| `cd src-tauri && cargo test --lib` | 运行 Rust 纯逻辑单元测试（31 项） |
 
 发布新版时，先同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 的版本号，运行 `npm run tauri:build`，再把生成的安装包（发布资产名统一为 `MarkdownAiIDE-<版本>-x64-Setup.exe`）、源码 ZIP 与 `SHA256SUMS.txt` 上传到对应的 GitHub 正式发行版；应用内自动更新会读取 GitHub Releases 的最新稳定版本并下载 `.exe/.msi` 资产。
 
@@ -112,6 +112,11 @@ npm run tauri:build   # 构建 NSIS 安装包，输出到 src-tauri/target/relea
 </details>
 
 ## 更新日志
+
+### v2.0.4
+
+- **文稿图标切换立即生效** · 修复切换 .md 文稿图标后桌面与资源管理器仍显示空白/默认图标的问题：写入关联图标的路径不再带 Windows 扩展长度前缀（`\\?\`），资源管理器可以正常加载；切换后立即通知系统刷新图标缓存，桌面图标无需重启即可更新；.md 被其他程序接管时会如实说明，不会改写别人的图标。
+- **安装后默认即为文稿图标** · 安装程序装完后直接把关联图标设为「折角文稿」，不再停在软件图标；应用每次启动还会按设置里保存的款式校准一次，升级或重装后也不会丢。
 
 ### v2.0.3
 

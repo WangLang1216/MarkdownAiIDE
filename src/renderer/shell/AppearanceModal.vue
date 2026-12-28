@@ -201,8 +201,8 @@ async function resetDemoWorkspaceDir(): Promise<void> {
         </button>
       </div>
       <p class="file-icon-note">
-        默认「折角文稿」，与软件图标（白底 A）区分开；系统会缓存文件图标，切换后若资源管理器没立刻刷新，
-        关掉它重新打开即可。
+        默认「折角文稿」，与软件图标（白底 A）区分开；切换后会立即刷新系统图标缓存，
+        若个别窗口仍显示旧图标，按 F5 刷新即可。
       </p>
 
       <div class="settings-label">文稿样式<span>仅影响编辑正文、预览与导出</span></div>

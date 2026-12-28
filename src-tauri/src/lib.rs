@@ -256,11 +256,11 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| format!("无法定位应用数据目录：{error}"))?;
-            let resource_dir = app
-                .path()
-                .resource_dir()
-                .ok()
-                .filter(|dir| dir.join("md-icons").exists() || dir.join("resources").exists());
+            let resource_dir = app.path().resource_dir().ok().filter(|dir| {
+                dir.join("md-icons").exists()
+                    || dir.join("icons").join("md-icons").exists()
+                    || dir.join("resources").exists()
+            });
             let mut paths = AppPaths::new(user_data, resource_dir.as_deref());
             let cache_setting = {
                 let file = paths.settings_file.clone();
@@ -293,6 +293,24 @@ pub fn run() {
             }
             app.manage(state);
             let _ = setup_tray(app.handle());
+            // 启动时按设置校准一次资源管理器文稿图标：安装或升级后图标可能还是应用图标或旧路径
+            {
+                let icon_handle = app.handle().clone();
+                let state = app.state::<AppState>();
+                let icon_id = state
+                    .settings
+                    .lock()
+                    .unwrap()
+                    .get()
+                    .pointer("/fileIcon/id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("page-markdown")
+                    .to_string();
+                let icon_paths = state.paths.clone();
+                std::thread::spawn(move || {
+                    let _ = crate::fileicon::apply(&icon_handle, &icon_paths, &icon_id);
+                });
+            }
             // 工作区监听与启动后静默检查更新（受 appBehavior.autoUpdate 控制）
             crate::watcher::start(app.handle().clone());
             {
