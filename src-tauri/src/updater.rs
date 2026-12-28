@@ -256,7 +256,12 @@ impl Updater {
     /// 下载更新安装包并报告进度；重复调用返回当前状态。
     pub async fn download(self: &std::sync::Arc<Self>, app: AppHandle) -> Value {
         let snapshot = self.snapshot();
-        if snapshot.get("phase").and_then(Value::as_str) != Some("available") {
+        let phase = snapshot.get("phase").and_then(Value::as_str).unwrap_or("");
+        // 只有等待下载或上次下载失败时才真正发起下载；失败后允许直接重试。
+        if phase != "available" && phase != "error" {
+            return snapshot;
+        }
+        if !snapshot.pointer("/release/canInstall").and_then(Value::as_bool).unwrap_or(false) {
             return snapshot;
         }
         {
@@ -266,6 +271,7 @@ impl Updater {
             }
             *busy = true;
         }
+        let release_value = snapshot.get("release").cloned().unwrap_or(Value::Null);
         let release_url = snapshot
             .pointer("/release/url")
             .and_then(Value::as_str)
@@ -277,6 +283,28 @@ impl Updater {
             .and_then(Value::as_str)
             .unwrap_or("update")
             .to_string();
+        // 立即进入下载态，让界面给出反馈并禁用按钮，避免点了没反应。
+        self.set_state(
+            &app,
+            json!({
+                "phase": "downloading",
+                "release": release_value.clone(),
+                "percent": 0,
+                "message": "正在准备下载更新…"
+            }),
+        );
+        let failure = |updater: &Self, message: &str| {
+            *updater.busy.lock().unwrap() = false;
+            updater.set_state(
+                &app,
+                json!({
+                    "phase": "error",
+                    "release": release_value.clone(),
+                    "percent": 0,
+                    "message": message
+                }),
+            )
+        };
         // 重新从 API 获取资产地址（检查结果不缓存下载直链，避免过期）
         let assets = {
             let client = reqwest::Client::builder()
@@ -303,38 +331,24 @@ impl Updater {
             }
         };
         let Some((name, url)) = pick_installer(&assets) else {
-            *self.busy.lock().unwrap() = false;
-            return self.set_state(
-                &app,
-                json!({
-                    "phase": "error",
-                    "release": snapshot.get("release"),
-                    "percent": 0,
-                    "message": "未找到可下载的安装包资产。"
-                }),
-            );
+            return failure(self, "无法获取更新安装包，请稍后重试或到发行页手动下载。");
         };
         let dir = self.paths.cache_dir.join("updates");
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join(&name);
-        let failure = |updater: &Self, message: &str| {
-            *updater.busy.lock().unwrap() = false;
-            updater.set_state(
-                &app,
-                json!({
-                    "phase": "error",
-                    "release": snapshot.get("release"),
-                    "percent": 0,
-                    "message": message
-                }),
-            )
-        };
-        let response = match reqwest::Client::new()
-            .get(&url)
-            .header("user-agent", "MoYe-MarkdownIDE-Updater")
-            .send()
-            .await
+        let response = match reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(300))
+            .build()
         {
+            Ok(client) => client
+                .get(&url)
+                .header("user-agent", "MoYe-MarkdownIDE-Updater")
+                .send()
+                .await,
+            Err(_) => return failure(self, "下载更新失败，请稍后重试或到发行页手动下载。"),
+        };
+        let response = match response {
             Ok(response) if response.status().is_success() => response,
             _ => return failure(self, "下载更新失败，请稍后重试或到发行页手动下载。"),
         };
@@ -363,12 +377,11 @@ impl Updater {
             };
             if percent >= last_percent + 5 || percent == 100 {
                 last_percent = percent;
-                let release = snapshot.get("release").cloned().unwrap_or(Value::Null);
                 self.set_state(
                     &app,
                     json!({
                         "phase": "downloading",
-                        "release": release,
+                        "release": release_value.clone(),
                         "percent": percent,
                         "message": "正在下载更新…"
                     }),
@@ -378,8 +391,7 @@ impl Updater {
         let _ = file.flush();
         *self.busy.lock().unwrap() = false;
         *self.installer_path.lock().unwrap() = Some(path);
-        let release = snapshot.get("release").cloned().unwrap_or(Value::Null);
-        let mut ready_release = release.clone();
+        let mut ready_release = release_value;
         if let Some(object) = ready_release.as_object_mut() {
             object.insert("version".to_string(), json!(target));
         }

@@ -69,11 +69,11 @@ Rust 工程位于 `src-tauri/`。模块地图、命令/事件契约、关键流�
 
 ## 安装与启动
 
-1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-2.0.2-x64-Setup.exe`。
+1. 打开 [GitHub Releases](https://github.com/WangLang1216/MarkdownAiIDE/releases/latest)，下载 Windows x64 的 `MarkdownAiIDE-2.0.3-x64-Setup.exe`。
 2. 运行安装程序，按向导选择安装目录。
 3. 从开始菜单或桌面快捷方式打开「小彭友」。通过「文件」打开 Markdown 文稿或工作区，也可以将 Markdown 文件拖到标签栏，或直接双击 `.md` 文件。
 
-v2.0.2 提供未签名的 Windows x64 安装包（基于 Tauri 2 / Rust，约 9.3 MB）。发布页同时提供源码 ZIP 与 `SHA256SUMS.txt` 校验文件。
+v2.0.3 提供未签名的 Windows x64 安装包（基于 Tauri 2 / Rust，约 10.4 MB）。发布页同时提供源码 ZIP 与 `SHA256SUMS.txt` 校验文件。
 
 ### 体验写作助手
 
@@ -112,6 +112,10 @@ npm run tauri:build   # 构建 NSIS 安装包，输出到 src-tauri/target/relea
 </details>
 
 ## 更新日志
+
+### v2.0.3
+
+- **更新下载失败后可重试** · 修复更新弹窗在下载失败后点击「立即更新」没有反应的问题：失败后可直接重试，点击即进入下载状态并显示进度，下载失败时按钮变为「重试更新」；下载请求增加连接与总时长超时保护，避免网络卡住时一直停在下载中。
 
 ### v2.0.2
 

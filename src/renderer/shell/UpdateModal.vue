@@ -52,7 +52,7 @@ function openRelease(): void {
         <div class="update-actions">
           <button type="button" class="ghostbtn" @click="ui.modal = null">{{ release ? '稍后更新' : '关闭' }}</button>
           <button v-if="release?.canInstall" type="button" class="darkbtn" :disabled="busy" @click="updates.install()">
-            立即更新
+            {{ updates.state.phase === 'ready' ? '立即安装' : updates.state.phase === 'error' ? '重试更新' : '立即更新' }}
           </button>
           <button v-else-if="release" type="button" class="darkbtn" @click="openRelease()">前往下载</button>
           <button v-else-if="!busy" type="button" class="darkbtn" @click="updates.check()">检查新版本</button>
