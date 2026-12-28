@@ -141,7 +141,7 @@ agent_start(input)
          └─ 其他工具 → tool_finished，结果 JSON 进入 tool 消息继续下一轮
 ```
 
-- **工具清单**（按模式与联网开关裁剪）：`get_active_document`、`open_workspace_file`、`list_workspace_files`、`search_documents`、`get_document_outline`、`read_section`、`read_document`、`request_clarification`、`propose_changes`（问答模式禁用）、`list_task_sources`、`read_source_chunk`、`web_search`、`fetch_url`、`browse_page`（需浏览器渲染开启）。
+- **工具清单**（按模式与联网开关裁剪）：`get_active_document`、`list_workspace_files`、`read_workspace_file`、`create_file`（仅编辑模式）、`search_documents`、`get_document_outline`、`read_section`、`read_document`、`request_clarification`、`propose_changes`（问答模式禁用，支持 `create_document` 新建文件）、`list_task_sources`、`read_source_chunk`、`web_search`、`fetch_url`、`browse_page`（需浏览器渲染开启）。
 - **上下文融合**：当前文稿元数据与标题大纲、选区（≤1500 字符）、附件名称/视觉图片（≤4 张，文档本地图片转 data URL）、参考材料预算片段（14,000 字符，按查询相关度排序且每来源保留首段）、写作风格描述；系统提示包含硬性规则、定位语义、表格规则、引用规则与联网规则。
 - **引注**：`propose_changes` 对 `insert_markdown`/`replace_range` 调用 `apply_citations`，把 `[S1]` 转为 `[^s1]` 并追加脚注定义；未提供的来源编号返回 `CITATION_INVALID`。
 - **失败与重试**：可重试错误（超时、限流）在单轮自动重试一次；连续 3 次工具失败或超出轮次上限终止任务并广播 `failed`；取消标记会中断 SSE 读取（≤250ms 轮询）并解除澄清等待。

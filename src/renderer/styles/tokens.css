@@ -19,8 +19,7 @@
   --shadow: 0 5px 24px rgba(34, 34, 34, 0.03);
   --shadow-strong: 0 24px 100px rgba(0, 0, 0, 0.12);
 
-  --left: 244px;
-  --right: 238px;
+  --outline: 238px;
 
   --ui-font: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
   --mono-font: 'Cascadia Mono', Consolas, 'Microsoft YaHei', monospace;

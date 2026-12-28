@@ -1,37 +1,18 @@
 <script setup lang="ts">
 /**
- * 右侧目录：标题树、当前章节高亮、定位、阅读进度与折叠。
+ * 左侧目录：标题树、当前章节高亮、定位与阅读进度。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { countText, parseOutline } from '@shared/markdown/outline'
+import { computed } from 'vue'
 import type { OutlineNode } from '@shared/types'
-import { useDocumentsStore } from '../stores/documents'
 import { useUiStore } from '../stores/ui'
+import { useOutlineStore } from '../stores/outline'
 import Icon from '../components/Icon.vue'
 
-const documents = useDocumentsStore()
 const ui = useUiStore()
-const outline = ref<OutlineNode[]>([])
-const stats = ref({ words: 0, readingMinutes: 1 })
-let timer = 0
+const outlineStore = useOutlineStore()
 
-function recompute(): void {
-  const text = documents.activeText
-  outline.value = parseOutline(text)
-  const counted = countText(text)
-  stats.value = { words: counted.words, readingMinutes: counted.readingMinutes }
-}
-
-watch(
-  () => documents.activeText,
-  () => {
-    window.clearTimeout(timer)
-    timer = window.setTimeout(recompute, 200)
-  },
-  { immediate: true }
-)
-
-onBeforeUnmount(() => window.clearTimeout(timer))
+const outline = computed(() => outlineStore.outline)
+const stats = computed(() => outlineStore.stats)
 
 const activeId = computed(() => {
   const offset = ui.cursorOffset
@@ -56,14 +37,6 @@ function jump(node: OutlineNode): void {
     <div class="outline-heading">
       <Icon name="list" :size="15" />
       <b>文档目录</b>
-      <button
-        class="outline-dock"
-        :title="ui.outlineSide === 'right' ? '目录移到左侧' : '目录移到右侧'"
-        :aria-label="ui.outlineSide === 'right' ? '目录移到左侧' : '目录移到右侧'"
-        @click="ui.toggleOutlineSide()"
-      >
-        <Icon :name="ui.outlineSide === 'right' ? 'arrow-left' : 'arrow-right'" :size="14" />
-      </button>
     </div>
 
     <nav class="outline-nav" :class="{ 'no-rail': outline.length < 2 }" aria-label="文档目录">

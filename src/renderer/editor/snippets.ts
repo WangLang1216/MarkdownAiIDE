@@ -8,7 +8,7 @@ import { shallowRef } from 'vue'
 export interface SnippetDefinition {
   /** 用于搜索和定位要插入的模板的标识。 */
   id: string
-  /** 元素面板展示的模板名称。 */
+  /** 元素展示的模板名称。 */
   label: string
   /** 说明模板用途或结构的界面文字。 */
   description?: string

@@ -127,6 +127,21 @@ pub async fn app_write_clipboard_text(app: AppHandle, text: String) -> AppResult
     })
 }
 
+/// 写入带 HTML 的富文本剪贴板，并附带纯文本回退。
+#[tauri::command]
+pub async fn app_write_clipboard_rich(
+    app: AppHandle,
+    html: String,
+    text: String,
+) -> AppResult<()> {
+    let alt = if text.is_empty() { None } else { Some(text) };
+    app.clipboard()
+        .write_html(html, alt)
+        .map_err(|error| {
+            AppError::new("UNKNOWN", "写入剪贴板失败。").with_details(error.to_string())
+        })
+}
+
 /// 写入图片到系统剪贴板：支持 data URL 与本地文件路径。
 #[tauri::command]
 pub async fn app_write_clipboard_image(app: AppHandle, src: String) -> AppResult<()> {

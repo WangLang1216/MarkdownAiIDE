@@ -101,6 +101,7 @@ export function createTauriApi(): DesktopAPI {
       chooseDirectory: (title) => call('app_choose_directory', { title }),
       readClipboardText: () => call('app_read_clipboard_text'),
       writeClipboardText: (text) => call('app_write_clipboard_text', { text }),
+      writeClipboardRich: (html, text) => call('app_write_clipboard_rich', { html, text }),
       writeClipboardImage: (src) => call('app_write_clipboard_image', { src }),
       applyFileIcon: (id) => call('app_apply_file_icon', { id }),
       pathForFile: (file) => {

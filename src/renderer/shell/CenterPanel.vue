@@ -4,6 +4,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useDocumentsStore } from '../stores/documents'
+import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import {
   closeTabWithConfirm,
@@ -13,7 +14,13 @@ import {
 } from '../lib/actions'
 import type { TabCloseScope } from '@shared/tabClose'
 import { editorApi } from '../lib/editorApi'
-import { ELEMENT_SNIPPETS, EXTENDED_SNIPPETS, type SnippetDefinition } from '../editor/snippets'
+import { hydrateMermaid, renderMarkdown } from '../lib/markdown'
+import {
+  ELEMENT_SNIPPETS,
+  EXTENDED_SNIPPETS,
+  snippetById,
+  type SnippetDefinition
+} from '../editor/snippets'
 import { snippetToolbarBadge } from '../editor/elementBadges'
 import DocumentArea from '../editor/DocumentArea.vue'
 import AiDock from '../ai/AiDock.vue'
@@ -22,6 +29,7 @@ import Icon from '../components/Icon.vue'
 import type { ContentWidth, EditorMode } from '../types'
 
 const documents = useDocumentsStore()
+const settings = useSettingsStore()
 const ui = useUiStore()
 
 interface ToolbarItem {
@@ -57,6 +65,7 @@ const widths: Array<{ value: ContentWidth; label: string; title: string }> = [
 
 /** 锁定/解锁页面，并说明锁定后的行为，避免误以为编辑器失灵 */
 function toggleLock(): void {
+  hideFormatPreview()
   togglePageLock()
 }
 
@@ -371,20 +380,14 @@ watch(
     await nextTick()
     updateTabScrollState()
     revealActiveTab()
-    // 关闭最后一个标签时收起 AI 编辑区与目录，让默认背景保持干净
-    if (count === 0) {
-      ui.setAiCollapsed(true)
-      ui.setOutlineVisible(false)
-    }
+    // 关闭最后一个标签时收起 AI 编辑区，让默认背景保持干净
+    if (count === 0) ui.setAiCollapsed(true)
   }
 )
 
 onMounted(async () => {
   await nextTick()
-  if (!documents.tabs.length) {
-    ui.setAiCollapsed(true)
-    ui.setOutlineVisible(false)
-  }
+  if (!documents.tabs.length) ui.setAiCollapsed(true)
   updateTabScrollState()
   revealActiveTab(false)
   window.addEventListener(TAURI_DROP_EVENT, onTauriDropEvent)
@@ -424,11 +427,13 @@ const saveText = computed(() => {
 })
 
 function format(kind: 'bold' | 'italic' | 'code'): void {
+  hideFormatPreview()
   editorApi.current?.wrapSelection(kind)
 }
 
 /** 顶栏元素条：图片需要走文件选择与资源落盘，其余元素直接插入片段。 */
 function insertElement(id: string): void {
+  hideFormatPreview()
   if (ui.locked) return
   if (id === 'image') {
     void insertImageElement()
@@ -440,12 +445,97 @@ function insertElement(id: string): void {
 }
 
 function undo(): void {
+  hideFormatPreview()
   editorApi.current?.undo()
 }
 
 function redo(): void {
+  hideFormatPreview()
   editorApi.current?.redo()
 }
+
+/* --------------------------- 元素悬浮预览 --------------------------- */
+
+interface FormatPreviewState {
+  key: string
+  html?: string
+  hint?: string
+  x: number
+  y: number
+}
+
+const formatPreview = ref<FormatPreviewState | null>(null)
+const formatPreviewBody = ref<HTMLElement | null>(null)
+let formatPreviewToken = 0
+
+const PREVIEW_ENV = { documentId: null, loadRemoteImages: false }
+
+/** 图片、目录没有可直接渲染的源码模板，用与成稿一致的示例结构展示 */
+const CUSTOM_PREVIEW_HTML: Record<string, string> = {
+  image:
+    '<div class="fmt-preview-image"><span class="fmt-preview-image-box">▧</span><span>图片</span></div>',
+  toc:
+    '<nav class="md-toc"><div class="md-toc-title">目录</div><ul>' +
+    '<li><a>一级标题</a></li>' +
+    '<li style="padding-left:12px"><a>二级标题</a></li>' +
+    '<li style="padding-left:24px"><a>三级标题</a></li>' +
+    '</ul></nav>'
+}
+
+const FORMAT_HINTS: Record<string, string> = {
+  undo: '撤销上一步操作',
+  redo: '重做已撤销的操作'
+}
+
+/** 返回按钮悬浮时要渲染的 Markdown 示例；操作类按钮没有样式预览 */
+function previewMarkdownFor(key: string): string | null {
+  if (key === 'bold') return '**加粗文字**'
+  if (key === 'italic') return '*斜体文字*'
+  if (key === 'inline-code') return '`行内代码`'
+  if (key in FORMAT_HINTS || key in CUSTOM_PREVIEW_HTML) return null
+  return snippetById(key)?.markdown ?? null
+}
+
+/** 鼠标悬浮在格式/元素按钮上时，在按钮下方展示将要输出样式的小卡片 */
+function showFormatPreview(event: MouseEvent, key: string): void {
+  if (ui.locked) return
+  const target = event.currentTarget as HTMLElement
+  const rect = target.getBoundingClientRect()
+  // 流程图预览卡片更宽，横向夹取时按各自半宽计算，避免贴边溢出
+  const half = key === 'mermaid' ? 236 : 124
+  const x = Math.min(Math.max(rect.left + rect.width / 2, half + 12), window.innerWidth - half - 12)
+  const hint = FORMAT_HINTS[key]
+  const custom = CUSTOM_PREVIEW_HTML[key]
+  const markdown = previewMarkdownFor(key)
+  if (!hint && !custom && markdown === null) return
+  const token = ++formatPreviewToken
+  formatPreview.value = {
+    key,
+    hint,
+    ...(custom ? { html: custom } : {}),
+    ...(markdown !== null ? { html: renderMarkdown(markdown, PREVIEW_ENV) } : {}),
+    x,
+    y: rect.bottom + 10
+  }
+  if (key === 'mermaid') {
+    void nextTick(async () => {
+      const body = formatPreviewBody.value
+      if (token !== formatPreviewToken || !body || formatPreview.value?.key !== 'mermaid') return
+      await hydrateMermaid(body, settings.isDark).catch(() => undefined)
+    })
+  }
+}
+
+function hideFormatPreview(): void {
+  if (!formatPreview.value) return
+  formatPreviewToken += 1
+  formatPreview.value = null
+}
+
+watch(
+  () => [documents.activeId, documents.tabs.length],
+  () => hideFormatPreview()
+)
 
 async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void> {
   await documents.resolveConflict(choice)
@@ -454,8 +544,10 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
 
 <template>
   <section class="center-panel">
-    <div class="editor-toolbar" data-tauri-drag-region="deep">
+    <!-- 全部标签关闭后整条工具栏（含标签栏）隐藏，只留欢迎页 -->
+    <div v-if="documents.tabs.length > 0 || ui.focusMode" class="editor-toolbar" data-tauri-drag-region="deep">
       <div
+        v-if="documents.tabs.length > 0"
         class="tabs-shell"
         data-tauri-drag-region="false"
         @dragenter="onTabDragEnter"
@@ -585,18 +677,6 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
         </div>
 
         <button
-          v-if="ui.focusMode"
-          class="iconbtn focus-left-toggle"
-          :class="{ active: !ui.focusLeftHidden }"
-          :title="ui.focusLeftHidden ? '显示元素区' : '隐藏元素区'"
-          :aria-label="ui.focusLeftHidden ? '显示元素区' : '隐藏元素区'"
-          :aria-pressed="!ui.focusLeftHidden"
-          @click="ui.toggleFocusLeftHidden()"
-        >
-          <Icon name="panel-left" :size="15" />
-        </button>
-
-        <button
           class="iconbtn focus-toggle"
           :class="{ active: ui.focusMode }"
           :title="ui.focusMode ? '退出专注模式' : '专注模式'"
@@ -615,35 +695,53 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
           :aria-pressed="ui.outlineVisible"
           @click="ui.toggleOutline()"
         >
-          <Icon name="panel-right" :size="15" />
+          <Icon name="panel-left" :size="15" />
         </button>
       </template>
     </div>
 
-    <div v-if="documents.activeTab" class="formatbar">
+    <!-- 锁定（只读）时隐藏元素快捷块，不置灰；右侧保留锁定切换与保存状态 -->
+    <div v-if="documents.activeTab" class="formatbar" :class="{ locked: ui.locked }">
       <div
+        v-if="!ui.locked"
         ref="formatRef"
         class="format-actions"
         role="toolbar"
         aria-label="格式与元素"
         @wheel="onFormatWheel"
+        @mouseleave="hideFormatPreview"
       >
-        <button title="加粗 (Ctrl B)" aria-label="加粗" :disabled="ui.locked" @click="format('bold')">
+        <button
+          aria-label="加粗 (Ctrl B)"
+          :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, 'bold')"
+          @click="format('bold')"
+        >
           <b>B</b>
         </button>
-        <button title="斜体 (Ctrl I)" aria-label="斜体" :disabled="ui.locked" @click="format('italic')">
+        <button
+          aria-label="斜体 (Ctrl I)"
+          :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, 'italic')"
+          @click="format('italic')"
+        >
           <i>I</i>
         </button>
-        <button title="行内代码" aria-label="行内代码" :disabled="ui.locked" @click="format('code')">
+        <button
+          aria-label="行内代码"
+          :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, 'inline-code')"
+          @click="format('code')"
+        >
           `
         </button>
         <span class="sep" />
         <button
           v-for="item in basicElements"
           :key="item.id"
-          :title="`插入${item.label}`"
           :aria-label="`插入${item.label}`"
           :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, item.id)"
           @click="insertElement(item.id)"
         >
           <Icon v-if="item.icon" :name="item.icon" :size="14" />
@@ -653,19 +751,29 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
         <button
           v-for="item in extendedElements"
           :key="item.id"
-          :title="`插入${item.label}`"
           :aria-label="`插入${item.label}`"
           :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, item.id)"
           @click="insertElement(item.id)"
         >
           <Icon v-if="item.icon" :name="item.icon" :size="14" />
           <span v-else class="glyph">{{ item.glyph }}</span>
         </button>
         <span class="sep" />
-        <button title="撤销 (Ctrl Z)" aria-label="撤销" :disabled="ui.locked" @click="undo">
+        <button
+          aria-label="撤销 (Ctrl Z)"
+          :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, 'undo')"
+          @click="undo"
+        >
           <Icon name="undo" :size="15" />
         </button>
-        <button title="重做 (Ctrl Shift Z)" aria-label="重做" :disabled="ui.locked" @click="redo">
+        <button
+          aria-label="重做 (Ctrl Shift Z)"
+          :disabled="ui.locked"
+          @mouseenter="showFormatPreview($event, 'redo')"
+          @click="redo"
+        >
           <Icon name="redo" :size="15" />
         </button>
       </div>
@@ -697,6 +805,24 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
     <DocumentArea />
     <AiDock />
     <StatusBar />
+
+    <!-- 格式/元素按钮悬浮预览：渲染将要输出的样式 -->
+    <div
+      v-if="formatPreview && documents.activeTab && !ui.locked"
+      :key="formatPreview.key"
+      class="format-preview"
+      :class="{ 'format-preview-wide': formatPreview.key === 'mermaid' }"
+      role="tooltip"
+      :style="{ left: `${formatPreview.x}px`, top: `${formatPreview.y}px` }"
+    >
+      <div
+        v-if="formatPreview.html"
+        ref="formatPreviewBody"
+        class="markdown-body format-preview-md"
+        v-html="formatPreview.html"
+      />
+      <div v-else class="format-preview-hint">{{ formatPreview.hint }}</div>
+    </div>
 
     <div
       v-if="tabMenuView"
@@ -756,8 +882,7 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
 }
 
 /* 目录开关：打开时常亮，和状态栏原来的入口保持一致的动作 */
-.outline-toggle.active,
-.focus-left-toggle.active {
+.outline-toggle.active {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
@@ -872,5 +997,211 @@ async function resolve(choice: 'reload' | 'overwrite' | 'saveAs'): Promise<void>
   z-index: 70;
   min-width: 176px;
   -webkit-app-region: no-drag;
+}
+
+/* --------------------------- 元素悬浮预览 --------------------------- */
+.format-preview {
+  position: fixed;
+  z-index: 65;
+  transform: translateX(-50%);
+  min-width: 76px;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+  animation: format-preview-in 0.14s ease;
+}
+
+@keyframes format-preview-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+.format-preview-hint {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* 流程图需要足够宽度，缩放后节点文字才清晰可读 */
+.format-preview-wide {
+  width: min(440px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+/* 复用 .markdown-body 的成稿样式，只在预览卡片里收紧字号与间距 */
+.format-preview-md {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.format-preview-md :deep(h1) {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.5px;
+}
+
+.format-preview-md :deep(h2) {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.3px;
+}
+
+.format-preview-md :deep(h3) {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.format-preview-md :deep(p) {
+  margin: 0;
+}
+
+.format-preview-md :deep(blockquote) {
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 0 4px 4px 0;
+  font-size: 12px;
+}
+
+.format-preview-md :deep(blockquote p) {
+  margin: 0;
+}
+
+.format-preview-md :deep(ul),
+.format-preview-md :deep(ol) {
+  margin: 0;
+  padding-left: 19px;
+}
+
+.format-preview-md :deep(li) {
+  margin: 2px 0;
+  padding-left: 1px;
+}
+
+.format-preview-md :deep(li.task-list-item) {
+  margin-left: -16px;
+  gap: 6px;
+}
+
+.format-preview-md :deep(li.task-list-item input) {
+  margin-top: 3px;
+}
+
+.format-preview-md :deep(table) {
+  margin: 0;
+  font-size: 11px;
+}
+
+.format-preview-md :deep(th),
+.format-preview-md :deep(td) {
+  padding: 4px 8px;
+}
+
+.format-preview-md :deep(pre) {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.format-preview-md :deep(pre code) {
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.format-preview-md :deep(hr) {
+  margin: 2px 0;
+}
+
+.format-preview-md :deep(dl) {
+  margin: 0;
+}
+
+.format-preview-md :deep(dt) {
+  margin: 0;
+}
+
+.format-preview-md :deep(dd) {
+  margin: 2px 0 0 14px;
+}
+
+.format-preview-md :deep(.md-toc) {
+  margin: 0;
+  padding: 8px 11px 7px;
+}
+
+.format-preview-md :deep(.md-toc li) {
+  margin: 1px 0;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.format-preview-md :deep(.katex-display) {
+  margin: 0;
+  font-size: 13px;
+}
+
+.format-preview-md :deep(.mermaid-block) {
+  margin: 0;
+  padding: 2px 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.format-preview-md :deep(.mermaid-block svg) {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: none;
+}
+
+.format-preview-md :deep(.footnotes) {
+  margin-top: 8px;
+  padding-top: 6px;
+  font-size: 10px;
+}
+
+.format-preview-md :deep(.footnotes p) {
+  margin: 2px 0;
+}
+
+.format-preview :deep(.fmt-preview-image) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.format-preview :deep(.fmt-preview-image-box) {
+  width: 68px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed color-mix(in srgb, var(--muted) 55%, var(--line));
+  border-radius: 6px;
+  background: var(--side);
+  color: var(--soft);
+  font-size: 20px;
 }
 </style>

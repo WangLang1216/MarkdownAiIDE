@@ -45,6 +45,8 @@ export interface EditorFacade {
   insertSnippet(elementId: string): boolean
   /** 用给定纯文本替换当前选区。 */
   insertText(text: string): void
+  /** 插入块级 Markdown（如粘贴的表格），光标落到块后以便立即渲染。 */
+  insertMarkdownBlock(markdown: string): void
   /** 在选区前后包裹 Markdown 标记。 */
   wrapSelection(kind: 'bold' | 'italic' | 'code' | 'strike' | 'underline' | 'mark'): void
   /** 将当前选区转为 Markdown 链接。 */

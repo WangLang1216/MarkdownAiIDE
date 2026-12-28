@@ -65,6 +65,7 @@ export const IPC = {
     chooseDirectory: 'app:choose-directory',
     readClipboardText: 'app:read-clipboard-text',
     writeClipboardText: 'app:write-clipboard-text',
+    writeClipboardRich: 'app:write-clipboard-rich',
     writeClipboardImage: 'app:write-clipboard-image',
     applyFileIcon: 'app:apply-file-icon',
     resolveClose: 'app:resolve-close',
@@ -337,6 +338,8 @@ export interface DesktopAPI {
     readClipboardText(): Promise<string>
     /** 写入纯文本剪贴板；用于锁定阅读态的复制菜单，避免受页面焦点限制 */
     writeClipboardText(text: string): Promise<void>
+    /** 写入富文本剪贴板（HTML + 纯文本回退），用于复制选中表格时保留原样式 */
+    writeClipboardRich(html: string, text: string): Promise<void>
     /**
      * 把图片写入系统剪贴板（位图）。
      * src 支持 data:、mdres:// 与 http(s)；编辑器与预览的「复制图片」共用这一条通道。

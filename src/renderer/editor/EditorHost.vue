@@ -14,6 +14,13 @@ import EmojiPicker from './EmojiPicker.vue'
 import { editorApi } from '../lib/editorApi'
 import { imageFileToDataUrl, insertImageElement, copyImageToClipboard } from '../lib/actions'
 import { resolveArticleTypography } from '@shared/docTheme'
+import {
+  buildRichCopy,
+  expandSelectionOverTables,
+  htmlTablesToMarkdown,
+  inlineTableStyles,
+  isMarkdownTableSource
+} from './richClipboard'
 
 type ContextAction =
   | 'mark'
@@ -215,6 +222,28 @@ function activeRange(): { from: number; to: number } {
   return current
 }
 
+/**
+ * 未锁定的即时渲染下，选区覆盖渲染态表格时生成富文本复制内容：
+ * HTML 带内联表格样式，纯文本仍保留 Markdown 源码。
+ */
+function richCopyPayload(range?: { from: number; to: number }): { html: string; text: string } | null {
+  if (ui.locked || ui.mode !== 'live') return null
+  const editor = controller.value
+  if (!editor) return null
+  const current = range ?? editor.getSelection()
+  if (current.from === current.to) return null
+  const doc = editor.view.state.doc
+  const expanded = expandSelectionOverTables(doc, current.from, current.to)
+  if (!expanded.hasTable) return null
+  const markdown = doc.sliceString(expanded.from, expanded.to)
+  if (!markdown.trim()) return null
+  const payload = buildRichCopy(markdown, {
+    documentId: documents.activeId,
+    loadRemoteImages: settings.settings.editor.loadRemoteImages
+  })
+  return { html: payload.html, text: markdown }
+}
+
 function onEditorMouseDown(event: MouseEvent): void {
   if (event.button === 0 && (event.target as HTMLElement | null)?.closest('.cm-widget-image img')) {
     event.preventDefault()
@@ -239,11 +268,19 @@ function onEditorDblClick(event: MouseEvent): void {
 }
 
 /**
- * 锁定态接管复制：按浏览器原生选区输出成稿文字与 HTML。
- * 否则 CodeMirror 会把握手后的选区当作源码选区，复制出 **、## 等标记。
+ * 复制：锁定态按浏览器原生选区输出成稿文字与 HTML；
+ * 未锁定态选中渲染态表格时输出带内联样式的 HTML + Markdown 文本，其余交给 CodeMirror 默认复制。
  */
 function onEditorCopy(event: ClipboardEvent): void {
-  if (!ui.locked) return
+  if (!ui.locked) {
+    const payload = richCopyPayload(controller.value?.getSelection())
+    if (!payload) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.clipboardData?.setData('text/plain', payload.text)
+    event.clipboardData?.setData('text/html', payload.html)
+    return
+  }
   const selection = window.getSelection()
   const text = selection?.toString() ?? ''
   if (!selection || !text) return
@@ -255,7 +292,42 @@ function onEditorCopy(event: ClipboardEvent): void {
   if (!range) return
   const holder = document.createElement('div')
   holder.append(range.cloneContents())
+  inlineTableStyles(holder)
   event.clipboardData?.setData('text/html', holder.innerHTML)
+}
+
+/** 粘贴：图片走本地资源写入流程；HTML 表格转换为 Markdown 表格并按块插入，立即保持渲染样式 */
+function onEditorPaste(event: ClipboardEvent): void {
+  const target = event.target as HTMLElement | null
+  // 表格单元格输入框、图片说明等控件自己处理粘贴
+  if (target?.closest('input, textarea, .cm-widget-table')) return
+  const data = event.clipboardData
+  if (!data) return
+  for (const item of data.items) {
+    if (!item.type.startsWith('image/')) continue
+    const file = item.getAsFile()
+    if (!file) continue
+    event.preventDefault()
+    void handleImageFile(file)
+    return
+  }
+  if (ui.locked) return
+  const tableMarkdown = htmlTablesToMarkdown(data.getData('text/html'))
+  if (tableMarkdown) {
+    event.preventDefault()
+    event.stopPropagation()
+    const editor = controller.value
+    if (!editor) return
+    if (ui.mode === 'live') editor.insertMarkdownBlock(tableMarkdown)
+    else editor.insertText(tableMarkdown)
+    return
+  }
+  const text = data.getData('text/plain')
+  if (ui.mode === 'live' && text && isMarkdownTableSource(text)) {
+    event.preventDefault()
+    event.stopPropagation()
+    controller.value?.insertMarkdownBlock(text.trim())
+  }
 }
 
 /**
@@ -429,11 +501,35 @@ async function runMenuAction(action: ContextAction): Promise<void> {
     case 'copy': {
       // 锁定态取浏览器原生选区，复制到的就是屏幕上看到的成稿文字
       if (ui.locked) {
-        const text = window.getSelection()?.toString() || pendingNativeText
-        if (text) await window.api.app.writeClipboardText(text).catch(() => undefined)
+        const selection = window.getSelection()
+        const text = selection?.toString() || pendingNativeText
+        if (!text) break
+        const nativeRange =
+          selection?.rangeCount && selection.toString()
+            ? selection.getRangeAt(0)
+            : pendingNativeRange && pendingNativeRange.commonAncestorContainer.isConnected
+              ? pendingNativeRange
+              : null
+        if (nativeRange) {
+          const holder = document.createElement('div')
+          holder.append(nativeRange.cloneContents())
+          inlineTableStyles(holder)
+          await window.api.app
+            .writeClipboardRich(holder.innerHTML, text)
+            .catch(() => window.api.app.writeClipboardText(text).catch(() => undefined))
+        } else {
+          await window.api.app.writeClipboardText(text).catch(() => undefined)
+        }
         break
       }
       const range = activeRange()
+      const payload = richCopyPayload(range)
+      if (payload) {
+        await window.api.app
+          .writeClipboardRich(payload.html, payload.text)
+          .catch(() => window.api.app.writeClipboardText(payload.text).catch(() => undefined))
+        break
+      }
       const text = editor.getText().slice(range.from, range.to)
       if (text) await window.api.app.writeClipboardText(text).catch(() => undefined)
       break
@@ -449,7 +545,9 @@ async function runMenuAction(action: ContextAction): Promise<void> {
     }
     case 'paste': {
       const text = await window.api.app.readClipboardText().catch(() => '')
-      if (text) editor.insertText(text)
+      if (!text) break
+      if (ui.mode === 'live' && isMarkdownTableSource(text)) editor.insertMarkdownBlock(text.trim())
+      else editor.insertText(text)
       break
     }
     case 'copyImage': {
@@ -515,19 +613,8 @@ onMounted(() => {
   document.addEventListener('pointerdown', closeOverlays)
   document.addEventListener('keydown', onMenuKeydown)
 
-  // 图片粘贴沿用文稿的本地资源写入流程。
-  instance.view.dom.addEventListener('paste', (event: ClipboardEvent) => {
-    const items = event.clipboardData?.items
-    if (!items) return
-    for (const item of items) {
-      if (!item.type.startsWith('image/')) continue
-      const file = item.getAsFile()
-      if (!file) continue
-      event.preventDefault()
-      void handleImageFile(file)
-      break
-    }
-  })
+  // 图片与表格粘贴：捕获阶段先拦下，避免 CodeMirror 先插入源码文本
+  instance.view.dom.addEventListener('paste', onEditorPaste, true)
 
   unregisterBridge = window.api.bridge.onRequest((request) => {
     if (request.type === 'sync') {
@@ -559,6 +646,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(autoTimer)
+  controller.value?.view.dom.removeEventListener('paste', onEditorPaste, true)
   host.value?.removeEventListener('mousedown', onEditorMouseDown, true)
   host.value?.removeEventListener('dblclick', onEditorDblClick, true)
   host.value?.removeEventListener('copy', onEditorCopy, true)
@@ -739,15 +827,18 @@ defineExpose({ focus: () => controller.value?.focus() })
   z-index: 2;
   display: flex;
   align-items: center;
+  justify-content: center;
+  padding: 32px 48px;
   background:
     radial-gradient(58% 46% at 78% 16%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 72%),
     radial-gradient(46% 38% at 12% 84%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 74%),
     var(--page);
 }
 
+/* 欢迎语整体在内容区水平、垂直居中 */
 .welcome {
-  width: min(680px, calc(100% - 96px));
-  margin-left: clamp(48px, 8vw, 116px);
+  width: min(680px, 100%);
+  text-align: center;
 }
 
 .welcome-title {

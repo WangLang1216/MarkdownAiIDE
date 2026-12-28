@@ -359,6 +359,7 @@ pub fn run() {
             commands::app::app_choose_directory,
             commands::app::app_read_clipboard_text,
             commands::app::app_write_clipboard_text,
+            commands::app::app_write_clipboard_rich,
             commands::app::app_write_clipboard_image,
             commands::app::app_apply_file_icon,
             commands::app::app_resolve_close,

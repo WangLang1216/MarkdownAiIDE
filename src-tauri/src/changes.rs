@@ -254,7 +254,12 @@ impl ChangeService {
                     relative_path: Some(relative_path),
                     title,
                     before: String::new(),
-                    edits: Vec::new(),
+                    // 新建文件没有旧文本，用一次插入编辑生成完整的“新增行”差异供审阅展示
+                    edits: vec![TextEdit {
+                        from: 0,
+                        to: 0,
+                        insert: content.clone(),
+                    }],
                     kinds: vec!["create_document".to_string()],
                     issues: Vec::new(),
                     table_preview: None,
@@ -1890,6 +1895,42 @@ mod tests {
             .unwrap();
         let rejected = runtime.changes.lock().unwrap().get(&change_set_id).unwrap();
         assert_eq!(rejected["status"], "rejected");
+        let _ = std::fs::remove_dir_all(user_data);
+    }
+
+    #[test]
+    fn create_document_proposal_review_shows_added_content() {
+        let (runtime, _file, user_data) = temp_runtime();
+        let raw = json!({
+            "summary": "新建计划文档",
+            "operations": [{
+                "kind": "create_document",
+                "workspaceId": "workspace_demo",
+                "relativePath": "notes/plan.md",
+                "content": "# 计划\n\n- 第一步\n- 第二步\n",
+                "ifExists": "fail"
+            }]
+        });
+        let record = runtime
+            .changes
+            .lock()
+            .unwrap()
+            .create_proposal_from_model(&runtime, "task-create", &raw, &[], None, None)
+            .unwrap();
+        assert_eq!(record["risk"], "high");
+        let change_set_id = record["changeSetId"].as_str().unwrap().to_string();
+        let review = runtime
+            .changes
+            .lock()
+            .unwrap()
+            .review(&runtime, &change_set_id)
+            .unwrap();
+        let files = review["files"].as_array().unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0]["kind"], "create_document");
+        assert_eq!(files[0]["relativePath"], "notes/plan.md");
+        assert!(files[0]["additions"].as_u64().unwrap() >= 3);
+        assert_eq!(files[0]["markdownPreview"], "# 计划\n\n- 第一步\n- 第二步\n");
         let _ = std::fs::remove_dir_all(user_data);
     }
 

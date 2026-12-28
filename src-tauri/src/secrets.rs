@@ -54,7 +54,16 @@ impl SecretService {
         }
         if let Some(entry) = self.keyring_entry(key) {
             if entry.set_password(secret).is_ok() {
-                return Ok(());
+                // 部分后端（例如未启用平台特性时的 mock 存储）写入会返回成功但不会真正持久化，
+                // 回读确认后再跳过本地回退文件，避免重启后密钥丢失。
+                let persisted = self
+                    .keyring_entry(key)
+                    .and_then(|check| check.get_password().ok())
+                    .map(|stored| stored == secret)
+                    .unwrap_or(false);
+                if persisted {
+                    return Ok(());
+                }
             }
         }
         self.persist_fallback()
@@ -149,6 +158,26 @@ mod tests {
         service.delete(&key).unwrap();
         assert_eq!(service.get(&key), None);
         assert_eq!(decode(&encode("sk-demo")).as_deref(), Some("sk-demo"));
+        let _ = fs::remove_dir_all(&paths.user_data);
+    }
+
+    #[test]
+    fn secret_survives_service_restart() {
+        let dir = std::env::temp_dir().join(new_id("moye-secret-restart"));
+        fs::create_dir_all(&dir).unwrap();
+        let paths = AppPaths::new(dir.clone(), None);
+        paths.ensure_directories().unwrap();
+        let key = format!("test.{}", new_id("key"));
+        {
+            let first = SecretService::new(paths.clone());
+            first.set(&key, "sk-restart").unwrap();
+        }
+        // 模拟退出后重新启动：新的服务实例必须能从持久化后端读回密钥
+        let second = SecretService::new(paths.clone());
+        second.load();
+        assert_eq!(second.get(&key).as_deref(), Some("sk-restart"));
+        assert!(second.has(&key));
+        second.delete(&key).unwrap();
         let _ = fs::remove_dir_all(&paths.user_data);
     }
 }

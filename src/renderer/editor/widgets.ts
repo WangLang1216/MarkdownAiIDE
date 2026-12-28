@@ -239,6 +239,14 @@ export class TableWidget extends WidgetType {
     TableWidget.hoverTargets.forEach((widget) => widget.onHover(event))
   }
 
+  /** 按下左键（拖选正文或点击别处）时收起加号与高亮线；点加号本身除外 */
+  private static dispatchPress(event: MouseEvent): void {
+    if (event.button !== 0) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('.table-insert')) return
+    TableWidget.hoverTargets.forEach((widget) => widget.hidePlus())
+  }
+
   private header: string[]
   private rows: string[][]
   private aligns: TableAlign[]
@@ -295,6 +303,15 @@ export class TableWidget extends WidgetType {
     const wrap = document.createElement('div')
     wrap.className = 'cm-widget-table'
     wrap.title = this.spec.locked ? '页面已锁定' : '点击编辑表格'
+    wrap.dataset.tableFrom = String(this.spec.sourcePos)
+    wrap.dataset.tableTo = String(this.spec.sourceEnd)
+    const selected = view.state.selection.ranges.some(
+      (range) =>
+        range.from !== range.to &&
+        range.from <= this.spec.sourceEnd &&
+        range.to >= this.spec.sourcePos
+    )
+    wrap.classList.toggle('selected', selected)
 
     const bar = document.createElement('div')
     bar.className = 'table-editor-bar'
@@ -383,6 +400,7 @@ export class TableWidget extends WidgetType {
     if (!TableWidget.hoverBound) {
       TableWidget.hoverBound = true
       document.addEventListener('mousemove', TableWidget.dispatchHover)
+      document.addEventListener('mousedown', TableWidget.dispatchPress, true)
     }
 
     this.wrap = wrap
@@ -483,6 +501,13 @@ export class TableWidget extends WidgetType {
    */
   private onHover(event: MouseEvent): void {
     if (this.spec.locked || !this.tableEl || !this.block || !this.plus || !this.line) return
+    // 按住左键拖选正文期间保持安静：不浮出插入行/列按钮，也不画插入高亮线
+    const onPlus =
+      event.target instanceof Element && Boolean(event.target.closest('.table-insert'))
+    if ((event.buttons & 1) !== 0 && !onPlus) {
+      this.hidePlus()
+      return
+    }
     this.cancelHide()
     const tableRect = this.tableEl.getBoundingClientRect()
     const blockRect = this.block.getBoundingClientRect()
@@ -553,10 +578,12 @@ export class TableWidget extends WidgetType {
     const size = TABLE_PLUS_SIZE
 
     if (useCol && colHit) {
-      // 列：加号完全落在表格上边缘外侧，竖线贯穿整列间隙
+      // 列：加号落在表格上边缘外侧；编辑态工具条紧贴表头，改骑在表头列间隙上，避免压住工具条
       this.hoverInsert = { kind: 'col', index: colHit.index }
       this.plus.style.left = `${toLeft(colHit.x) - size / 2}px`
-      this.plus.style.top = `${toTop(tableRect.top) - size - TABLE_PLUS_GAP}px`
+      this.plus.style.top = this.editing
+        ? `${toTop(tableRect.top) + 5}px`
+        : `${toTop(tableRect.top) - size - TABLE_PLUS_GAP}px`
       this.plus.title = '在此处插入列'
       this.line.className = 'table-insert-line col'
       this.line.style.left = `${toLeft(colHit.x) - 1}px`

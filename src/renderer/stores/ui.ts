@@ -51,18 +51,13 @@ function readContentWidth(): ContentWidth {
 
 /** 维护面板布局、弹窗、提示和界面交互偏好。 */
 export const useUiStore = defineStore('ui', () => {
-  const leftWidth = ref(readNumber('moye.leftWidth', 244, 190, 380))
-  const rightWidth = ref(readNumber('moye.rightWidth', 238, 170, 420))
-  const outlineVisible = ref(localStorage.getItem('moye.outline') !== '0')
-  /** 目录停靠侧：默认右侧，可切到左侧（元素区与正文之间） */
-  const outlineSide = ref<'left' | 'right'>(
-    localStorage.getItem('moye.outlineSide') === 'left' ? 'left' : 'right'
+  /** 目录固定在左侧，宽度沿用旧版右侧目录的保存值作为初始值 */
+  const outlineWidth = ref(
+    readNumber('moye.outlineWidth', readNumber('moye.rightWidth', 238, 170, 420), 170, 420)
   )
-  /** 左侧栏（元素区）收缩为图标条 */
-  const leftCollapsed = ref(localStorage.getItem('moye.leftCollapsed') === '1')
+  /** 目录抽屉是否展开：默认展开，打开没有标题的文稿时由目录状态自动收起 */
+  const outlineVisible = ref(true)
   const focusMode = ref(false)
-  /** 专注模式下隐藏左侧元素区：只影响本次专注，退出即还原 */
-  const focusLeftHidden = ref(false)
   const aiCollapsed = ref(localStorage.getItem('moye.aiCollapsed') === '1')
   const mode = ref<EditorMode>((localStorage.getItem('moye.mode') as EditorMode) || 'live')
   const contentWidth = ref<ContentWidth>(readContentWidth())
@@ -96,67 +91,24 @@ export const useUiStore = defineStore('ui', () => {
 
   const workspaceClass = computed(() => ({
     focus: focusMode.value,
-    // 只在专注模式生效：正文独占窗口，不留元素区占位
-    'left-hidden': focusMode.value && focusLeftHidden.value,
-    'outline-hidden': !outlineVisible.value,
-    'outline-left': outlineVisible.value && outlineSide.value === 'left'
+    'outline-hidden': !outlineVisible.value
   }))
 
-  function setLeftWidth(value: number): void {
-    leftWidth.value = Math.min(380, Math.max(190, value))
-    localStorage.setItem('moye.leftWidth', String(Math.round(leftWidth.value)))
-  }
-
-  function setRightWidth(value: number): void {
-    rightWidth.value = Math.min(420, Math.max(170, value))
-    localStorage.setItem('moye.rightWidth', String(Math.round(rightWidth.value)))
+  function setOutlineWidth(value: number): void {
+    outlineWidth.value = Math.min(420, Math.max(170, value))
+    localStorage.setItem('moye.outlineWidth', String(Math.round(outlineWidth.value)))
   }
 
   function toggleOutline(): void {
     outlineVisible.value = !outlineVisible.value
-    localStorage.setItem('moye.outline', outlineVisible.value ? '1' : '0')
   }
 
   function setOutlineVisible(value: boolean): void {
     outlineVisible.value = value
-    localStorage.setItem('moye.outline', value ? '1' : '0')
-  }
-
-  function setOutlineSide(side: 'left' | 'right'): void {
-    outlineSide.value = side
-    localStorage.setItem('moye.outlineSide', side)
-  }
-
-  function toggleOutlineSide(): void {
-    setOutlineSide(outlineSide.value === 'right' ? 'left' : 'right')
-  }
-
-  function setLeftCollapsed(value: boolean): void {
-    leftCollapsed.value = value
-    localStorage.setItem('moye.leftCollapsed', value ? '1' : '0')
-  }
-
-  function toggleLeftCollapsed(): void {
-    setLeftCollapsed(!leftCollapsed.value)
   }
 
   function toggleFocus(): void {
     focusMode.value = !focusMode.value
-    if (focusMode.value) {
-      outlineVisible.value = true
-    } else {
-      // 退出专注时把元素区放回来，下次进入不会先看到一个空荡荡的左侧
-      focusLeftHidden.value = false
-    }
-  }
-
-  /** 专注模式下隐藏/显示左侧元素区（非专注模式下该开关不生效） */
-  function setFocusLeftHidden(value: boolean): void {
-    focusLeftHidden.value = value
-  }
-
-  function toggleFocusLeftHidden(): void {
-    focusLeftHidden.value = !focusLeftHidden.value
   }
 
   function toggleAi(): void {
@@ -238,13 +190,9 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    leftWidth,
-    rightWidth,
+    outlineWidth,
     outlineVisible,
-    outlineSide,
-    leftCollapsed,
     focusMode,
-    focusLeftHidden,
     aiCollapsed,
     mode,
     contentWidth,
@@ -263,17 +211,10 @@ export const useUiStore = defineStore('ui', () => {
     selectionTo,
     scrollRatio,
     workspaceClass,
-    setLeftWidth,
-    setRightWidth,
+    setOutlineWidth,
     toggleOutline,
     setOutlineVisible,
-    setOutlineSide,
-    toggleOutlineSide,
-    setLeftCollapsed,
-    toggleLeftCollapsed,
     toggleFocus,
-    setFocusLeftHidden,
-    toggleFocusLeftHidden,
     toggleAi,
     setAiCollapsed,
     setMode,

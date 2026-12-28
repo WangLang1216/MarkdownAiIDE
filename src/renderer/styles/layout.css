@@ -121,31 +121,14 @@
 /* ------------------------------- 工作区 ------------------------------- */
 .workspace {
   display: grid;
-  grid-template-columns: var(--left) 1px minmax(0, 1fr) 1px var(--right);
+  /* 目录固定在左侧，正文占满剩余宽度 */
+  grid-template-columns: var(--outline) 1px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   position: relative;
 }
 
-.workspace.left-hidden {
-  grid-template-columns: minmax(0, 1fr) 1px var(--right);
-}
-
-/* 专注模式隐藏元素区 + 目录停靠左侧：正文从窗口左边缘开始，目录紧贴正文 */
-.workspace.left-hidden.outline-left {
-  grid-template-columns: var(--right) 1px minmax(0, 1fr);
-}
-
 .workspace.outline-hidden {
-  grid-template-columns: var(--left) 1px minmax(0, 1fr);
-}
-
-/* 目录停靠左侧：元素区 | 目录 | 正文（两侧都可拖宽） */
-.workspace.outline-left {
-  grid-template-columns: var(--left) 1px var(--right) 1px minmax(0, 1fr);
-}
-
-.workspace.left-hidden.outline-hidden {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -166,345 +149,6 @@
 
 .resizer:hover {
   background: color-mix(in srgb, var(--accent) 45%, var(--line));
-}
-
-/* 左侧栏收缩时拖分管不生效，光标与悬停反馈同步关掉 */
-.resizer.disabled {
-  cursor: default;
-}
-
-.resizer.disabled:hover {
-  background: var(--line);
-}
-
-/* ------------------------------- 左侧栏 ------------------------------- */
-.left-panel {
-  position: relative;
-  background: var(--side);
-  padding: 20px 15px 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-width: 0;
-}
-
-/* 元素区内容单独滚动，底部按钮保持固定 */
-.left-panel > section {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  /* 始终预留滚动条槽位：内容刚超出时滚动条出现，元素块不再横向被挤压跳一下 */
-  scrollbar-gutter: stable;
-  padding-right: 2px;
-}
-
-/* 细滚动条：始终占 5px 槽位，拇指更窄，出现时不再让元素块横向跳动 */
-.left-panel > section::-webkit-scrollbar {
-  width: 5px;
-}
-
-.left-panel > section::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.left-panel > section::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--line) 70%, var(--muted));
-  border-radius: 999px;
-}
-
-.panel-top {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.panel-collapse {
-  flex: none;
-  width: 24px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--soft);
-}
-
-.panel-collapse:hover {
-  color: var(--text);
-}
-
-/* 收缩态：只留一条图标轨，展开键与元素按钮改走竖向排列 */
-.left-panel.rail {
-  padding: 12px 0 0;
-  align-items: center;
-  gap: 3px;
-}
-
-.rail-btn {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  color: var(--muted);
-  flex: none;
-}
-
-.rail-btn:hover {
-  color: var(--text);
-}
-
-.rail-btn.active {
-  background: var(--selection);
-  color: color-mix(in srgb, var(--accent) 75%, var(--text));
-}
-
-.rail-expand {
-  color: var(--soft);
-}
-
-.rail-line {
-  width: 18px;
-  height: 1px;
-  background: var(--line);
-  margin: 5px 0;
-}
-
-.side-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--soft);
-  font-size: 11px;
-  margin: 22px 1px 11px;
-  font-weight: 600;
-}
-
-.side-heading span {
-  font-weight: 400;
-  font-size: 10px;
-  color: var(--muted);
-}
-
-.side-heading.collapsible {
-  margin-bottom: 9px;
-}
-
-.heading-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  color: var(--soft);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.heading-toggle:hover {
-  color: var(--text);
-}
-
-.heading-toggle svg {
-  width: 10px;
-  height: 10px;
-  color: var(--muted);
-}
-
-.element-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.element-cell,
-.module-cell {
-  position: relative;
-  min-width: 0;
-}
-
-.element-cell.sorting,
-.module-cell.sorting {
-  opacity: 0.45;
-}
-
-.element-cell.drop-target,
-.module-cell.drop-target {
-  outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: 2px;
-  border-radius: 7px;
-}
-
-.element-tile {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  height: 34px;
-  padding: 0 18px 0 8px;
-  background: var(--page);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  cursor: grab;
-  color: var(--soft);
-  text-align: left;
-  overflow: hidden;
-}
-
-.element-tile:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
-  background: color-mix(in srgb, var(--selection) 55%, var(--page));
-}
-
-.element-tile svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  color: var(--muted);
-}
-
-.element-tile .label {
-  font-size: 11px;
-  color: var(--soft);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.element-tile .glyph {
-  flex: none;
-  width: 17px;
-  font:
-    500 13px/1 Georgia,
-    serif;
-  color: var(--soft);
-  text-align: center;
-}
-
-.reorder-grip {
-  position: absolute;
-  top: 50%;
-  right: 3px;
-  transform: translateY(-50%);
-  width: 13px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: color-mix(in srgb, var(--muted) 55%, transparent);
-  font-size: 11px;
-  cursor: grab;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.element-cell:hover .reorder-grip,
-.module-cell:hover .reorder-grip {
-  opacity: 1;
-}
-
-.section-space {
-  margin-top: 24px;
-}
-
-.module-list {
-  display: grid;
-  gap: 6px;
-}
-
-.module-cell {
-  display: flex;
-  align-items: center;
-}
-
-.module-button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  padding: 9px 20px 9px 6px;
-  cursor: grab;
-  border-radius: 7px;
-  font-size: 12px;
-  color: var(--text);
-  flex: 1;
-  min-width: 0;
-}
-
-.module-button:hover {
-  background: var(--hover);
-}
-
-.module-icon {
-  width: 31px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--page);
-  color: var(--soft);
-}
-
-.module-icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-.module-list small {
-  display: block;
-  font-size: 10px;
-  color: var(--muted);
-  margin-top: 4px;
-}
-
-.math-icon {
-  font:
-    italic 23px Georgia,
-    serif;
-}
-
-/* 扩展元素用文字符号作图标，避免为每条语法新增 SVG */
-.glyph-icon {
-  font: 600 10px/1 var(--mono-font);
-  letter-spacing: -0.3px;
-  color: color-mix(in srgb, var(--accent) 70%, var(--text));
-}
-
-.drag-grip {
-  margin-left: auto;
-  color: color-mix(in srgb, var(--muted) 60%, transparent);
-}
-
-.left-footer {
-  margin: 0 -15px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  padding: 0 20px;
-  justify-content: space-between;
-  background: var(--side);
-  border-top: 1px solid var(--line);
-  flex-shrink: 0;
-}
-
-.left-footer button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  color: var(--soft);
-  border-radius: 4px;
-}
-
-.left-footer svg {
-  width: 14px;
-  height: 14px;
-}
-
-.left-footer > span {
-  font-size: 9px;
-  color: var(--muted);
 }
 
 /* ------------------------------- 中间区 ------------------------------- */
@@ -1617,7 +1261,7 @@ body.split-resizing .cm-content {
   height: 12px;
 }
 
-/* ------------------------------- 右侧栏 ------------------------------- */
+/* ------------------------------- 目录栏 ------------------------------- */
 .outline-panel {
   background: var(--side);
   padding: 22px 18px 18px;
@@ -1633,7 +1277,6 @@ body.split-resizing .cm-content {
   gap: 8px;
   color: var(--soft);
   font-size: 13px;
-  /* 原来由 .outline-subtitle 撑开的间距，删掉副标题后直接留在标题上 */
   margin-bottom: 16px;
 }
 
@@ -1644,22 +1287,6 @@ body.split-resizing .cm-content {
 
 .outline-heading b {
   font-weight: 600;
-}
-
-/* 目录停靠切换：靠右对齐，同时用负外边距抵掉按钮高度，标题行整体高度不变 */
-.outline-dock {
-  margin: -3px -4px -3px auto;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  color: var(--soft);
-  flex: none;
-}
-
-.outline-dock:hover {
-  color: var(--text);
 }
 
 .outline-nav {
@@ -1799,17 +1426,7 @@ body.split-resizing .cm-content {
 /* ------------------------------- 响应式 ------------------------------- */
 @media (max-width: 1250px) {
   :root {
-    --left: 210px;
-    --right: 200px;
-  }
-
-  .left-panel {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  .left-footer {
-    margin: 0 -12px;
+    --outline: 200px;
   }
 
   .topbar {

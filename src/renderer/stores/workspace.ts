@@ -47,13 +47,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  /** 打开工作区选择器，替换当前工作目录 */
-  async function openDialog(): Promise<void> {
-    const next = await window.api.workspace.openDialog()
-    if (!next) return
-    await load()
-  }
-
   /** 设为当前工作目录（新建文稿、AI 与另存默认位置作用在它上面） */
   async function setActiveRoot(workspaceId: string): Promise<void> {
     if (activeId.value === workspaceId) return
@@ -87,7 +80,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     loading,
     error,
     load,
-    openDialog,
     setActiveRoot,
     revealDocument
   }

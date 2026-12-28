@@ -882,20 +882,27 @@
   border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
 }
 
+/* 选区覆盖渲染态表格：保持渲染形态并用强调色描边标出选中 */
+.cm-widget-table.selected:not(.editing) {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--selection) 55%, var(--page));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 .cm-widget-table.editing {
   cursor: default;
   border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.06);
 }
 
-/* 编辑工具条：增删行列、回源码与完成 */
+/* 编辑工具条：增删行列、回源码与完成；紧贴表头，用细线与表头分隔 */
 .table-editor-bar {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 5px 7px;
-  /* 与表格之间留出空隙，列插入加号才能骑在表格上边缘而不压住工具条 */
-  margin-bottom: 10px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--line);
   background: var(--side);
   user-select: none;
 }
@@ -911,11 +918,6 @@
   position: relative;
   padding-inline: 10px;
   margin-inline: -10px;
-}
-
-/* 编辑态给列插入加号让出位置：工具条下方留够一个圆圈的宽度 */
-.cm-widget-table.editing .table-editor-bar {
-  margin-bottom: 26px;
 }
 
 /* 插入位置高亮线：横线标行、竖线标列；默认淡，鼠标靠近加号时转强调色 */

@@ -264,6 +264,13 @@ function shouldShowSource(state: EditorState, block: LiveBlock, locked: boolean)
   if (isImageBlock(state, block)) {
     return state.selection.ranges.some((range) => range.head > from && range.head < to)
   }
+  // 表格被非空选区选中时保持渲染形态，方便按原样式复制；
+  // 只有折叠光标真正落入表格源码（如「源码」按钮、键盘移入）才回退到源码编辑。
+  if (block.type === 'table') {
+    return state.selection.ranges.some(
+      (range) => range.empty && range.head >= from && range.head <= to
+    )
+  }
   const headLine = state.doc.lineAt(state.selection.main.head).number
   if (headLine >= block.fromLine && headLine <= block.toLine) return true
   return state.selection.ranges.some(
@@ -848,6 +855,31 @@ const orderedListMouseSelection = EditorView.mouseSelectionStyle.of((view, event
   }
 })
 
+/** 选区覆盖渲染态表格时给它加上选中态，避免表格被选区包含却没有任何视觉反馈 */
+const selectedTableHighlight = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      this.sync(view)
+    }
+
+    update(update: ViewUpdate): void {
+      if (update.selectionSet || update.docChanged || update.viewportChanged) this.sync(update.view)
+    }
+
+    private sync(view: EditorView): void {
+      const ranges = view.state.selection.ranges.filter((range) => range.from !== range.to)
+      for (const element of view.contentDOM.querySelectorAll<HTMLElement>(
+        '.cm-widget-table[data-table-from]'
+      )) {
+        const from = Number(element.dataset.tableFrom)
+        const to = Number(element.dataset.tableTo)
+        const selected = ranges.some((range) => range.from <= to && range.to >= from)
+        element.classList.toggle('selected', selected)
+      }
+    }
+  }
+)
+
 /** 主题或设置变化时重建行内装饰 */
 export function livePreviewExtension(options: LivePreviewOptions) {
   const inlinePlugin = ViewPlugin.fromClass(
@@ -898,7 +930,7 @@ export function livePreviewExtension(options: LivePreviewOptions) {
     },
     { decorations: (plugin) => plugin.decorations }
   )
-  return [blockDecorationField(options), inlinePlugin, orderedListMouseSelection]
+  return [blockDecorationField(options), inlinePlugin, orderedListMouseSelection, selectedTableHighlight]
 }
 
 /** 建立 Markdown 实时预览块的索引，供装饰构造定位源码范围。 */

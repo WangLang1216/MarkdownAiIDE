@@ -9,11 +9,11 @@ import { useDocumentsStore } from './stores/documents'
 import { useWorkspaceStore } from './stores/workspace'
 import { useAgentStore } from './stores/agent'
 import { useUiStore } from './stores/ui'
+import { useOutlineStore } from './stores/outline'
 import { useUpdatesStore } from './stores/updates'
 import { editorApi } from './lib/editorApi'
 import { closeTabWithConfirm, newDocument, openDocument, saveActive, saveAsActive } from './lib/actions'
 import TopBar from './shell/TopBar.vue'
-import LeftPanel from './panels/LeftPanel.vue'
 import OutlinePanel from './panels/OutlinePanel.vue'
 import Resizer from './shell/Resizer.vue'
 import CenterPanel from './shell/CenterPanel.vue'
@@ -36,20 +36,17 @@ const workspace = useWorkspaceStore()
 const agent = useAgentStore()
 const ui = useUiStore()
 const updates = useUpdatesStore()
+// 初始化目录状态：跟随当前文稿解析标题，并决定目录抽屉默认展开或收起
+useOutlineStore()
 
 const ready = ref(false)
 const unsubscribers: Array<() => void> = []
 let workspaceTimer = 0
 
 const appStyle = computed(() => ({
-  // 收缩后左侧栏只占一条图标轨，专注模式下仍按正常宽度显示
-  '--left': `${ui.leftCollapsed && !ui.focusMode ? 46 : ui.leftWidth}px`,
-  '--right': `${ui.rightWidth}px`,
+  '--outline': `${ui.outlineWidth}px`,
   '--editor-zoom': String(ui.zoom / 100)
 }))
-
-/** 专注模式下允许把左侧元素区整个收起，正文直接占满窗口 */
-const leftPanelVisible = computed(() => !(ui.focusMode && ui.focusLeftHidden))
 
 // 启动页图标跟随主题：浅色用白底、深色用深色底
 const appIcon = computed(() => brandIcon(settings.isDark))
@@ -203,17 +200,11 @@ onBeforeUnmount(() => {
     </div>
 
     <main class="workspace" :class="ui.workspaceClass">
-      <LeftPanel v-if="leftPanelVisible" :focus="ui.focusMode" />
-      <Resizer v-if="leftPanelVisible" side="left" />
-      <template v-if="ui.outlineVisible && ui.outlineSide === 'left'">
+      <template v-if="ui.outlineVisible">
         <OutlinePanel />
-        <Resizer side="outline-left" />
+        <Resizer />
       </template>
       <CenterPanel />
-      <template v-if="ui.outlineVisible && ui.outlineSide === 'right'">
-        <Resizer side="right" />
-        <OutlinePanel />
-      </template>
     </main>
 
     <AppearanceModal v-if="ui.modal === 'appearance'" />

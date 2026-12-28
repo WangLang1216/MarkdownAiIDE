@@ -47,17 +47,6 @@ export async function openDocument(): Promise<void> {
   }
 }
 
-/** 调用桌面工作区选择流程并刷新文件侧栏。 */
-export async function openWorkspace(): Promise<void> {
-  const workspace = useWorkspaceStore()
-  const ui = useUiStore()
-  try {
-    await workspace.openDialog()
-  } catch (error) {
-    ui.toast((error as Error).message || '打开工作区失败', 'error')
-  }
-}
-
 /** 保存当前标签的编辑缓冲区，并向用户反馈结果。 */
 export async function saveActive(): Promise<void> {
   const documents = useDocumentsStore()
@@ -117,7 +106,7 @@ export async function copyImageToClipboard(src: string): Promise<boolean> {
   }
 }
 
-/** 元素面板「图片」：未保存文稿先内嵌 base64，已保存文稿复制到资源目录后插入相对路径 */
+/** 元素条「图片」：未保存文稿先内嵌 base64，已保存文稿复制到资源目录后插入相对路径 */
 export async function insertImageElement(): Promise<void> {
   const documents = useDocumentsStore()
   const ui = useUiStore()

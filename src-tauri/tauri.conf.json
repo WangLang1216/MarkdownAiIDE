@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "小彭友",
-  "version": "2.0.1",
+  "mainBinaryName": "小彭友",
+  "version": "2.0.2",
   "identifier": "cn.xiaopengyou.markdownide",
   "build": {
     "beforeDevCommand": "npm run dev:web",
@@ -69,7 +70,9 @@
           "SimpChinese",
           "English"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
       }
     }
   }

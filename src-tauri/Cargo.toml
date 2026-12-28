@@ -1,6 +1,6 @@
 [package]
 name = "moye-markdown-ide"
-version = "2.0.1"
+version = "2.0.2"
 description = "小彭友 · 本地优先的 Markdown 桌面编辑器（Tauri 2 / Rust 主进程）"
 authors = ["MoYe Contributors"]
 license = "MIT"
@@ -30,7 +30,6 @@ tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 base64 = "0.22"
-keyring = "3"
 regex = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
@@ -39,6 +38,16 @@ similar = "2"
 pdf-extract = "0.7"
 notify = "6"
 
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# 必须启用 windows-native，否则 keyring 会回落到仅内存的 mock 存储，重启后密钥丢失
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 
 [features]
 # 默认构建启用自定义协议与 release 优化；测试时可用 --no-default-features 仅验证纯逻辑。

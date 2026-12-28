@@ -707,6 +707,15 @@ export class EditorController implements EditorFacade {
     })
   }
 
+  /** 插入块级 Markdown（如粘贴的表格），光标落到块后，让渲染态立即生效。 */
+  insertMarkdownBlock(markdown: string): void {
+    if (this.locked) return
+    const body = markdown.replace(/^\n+/, '').replace(/\n+$/, '')
+    if (!body) return
+    const { change, bodyOffset } = this.buildInsertion(body)
+    this.insertBlockWithCaretAfter(change, bodyOffset, body)
+  }
+
   /** 在选区前后包裹 Markdown 标记。 */
   wrapSelection(kind: 'bold' | 'italic' | 'code' | 'strike' | 'underline' | 'mark'): void {
     if (this.locked) return
